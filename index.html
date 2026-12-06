@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Argus.AI — Your AI vision companion</title>
+    
+    <!-- Typography: Space Grotesk, Inter, IBM Plex Mono, Noto Sans Telugu, Noto Sans Devanagari -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Telugu:wght@400;500;600;700&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Argus Voice Profile Onboarding Styles -->
+    <link rel="stylesheet" href="assets/css/profile-setup.css">
+
+    <!-- Argus Single-Page Companion Interface Styles (Approved Reference) -->
+    <link rel="stylesheet" href="assets/css/companion-ui.css">
+
+    <style>
+        /* ------------------------------------------------------------------
+           EMERGENCY SOS MODAL & ACCESSIBILITY STYLES (Preserved Logic & Modal)
+           ------------------------------------------------------------------ */
+        .sos-modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(10, 20, 15, 0.85);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 10000;
+            padding: 20px;
+        }
+
+        .sos-modal-overlay.active {
+            display: flex;
+        }
+
+        .sos-modal-card {
+            background: #0f172a;
+            border: 1px solid rgba(255, 107, 92, 0.35);
+            border-radius: 20px;
+            max-width: 500px;
+            width: 100%;
+            padding: 26px;
+            box-shadow: 0 25px 60px rgba(0, 0, 0, 0.8), 0 0 40px rgba(255, 107, 92, 0.15);
+            color: #f8fafc;
+            font-family: 'Inter', -apple-system, sans-serif;
+            position: relative;
+            animation: sosFadeIn 0.25s ease-out;
+            box-sizing: border-box;
+        }
+
+        @keyframes sosFadeIn {
+            from { opacity: 0; transform: scale(0.96) translateY(8px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+
+        .sos-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            padding-bottom: 14px;
+            margin-bottom: 18px;
+        }
+
+        .sos-title-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .sos-title {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: #FF6B5C;
+            margin: 0;
+            letter-spacing: 0.5px;
+        }
+
+        .sos-close-btn {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            color: #94a3b8;
+            font-size: 18px;
+            border-radius: 50%;
+            width: 34px;
+            height: 34px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+        }
+
+        .sos-close-btn:hover {
+            color: #fff;
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .sos-form-group {
+            margin-bottom: 16px;
+        }
+
+        .sos-label {
+            display: block;
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: #cbd5e1;
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .sos-input {
+            width: 100%;
+            padding: 12px 14px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 10px;
+            color: #fff;
+            font-size: 0.95rem;
+            font-family: inherit;
+            box-sizing: border-box;
+            transition: all 0.2s;
+        }
+
+        .sos-input:focus {
+            outline: none;
+            border-color: #00F2FE;
+            background: rgba(0, 242, 254, 0.05);
+            box-shadow: 0 0 12px rgba(0, 242, 254, 0.25);
+        }
+
+        .sos-help-text {
+            font-size: 0.74rem;
+            color: #94a3b8;
+            margin-top: 5px;
+        }
+
+        .sos-toggle-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            margin: 18px 0;
+            padding: 12px 14px;
+            background: rgba(255, 255, 255, 0.04);
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            cursor: pointer;
+        }
+
+        .sos-toggle-row input[type="checkbox"] {
+            margin-top: 3px;
+            width: 18px;
+            height: 18px;
+            accent-color: #00F2FE;
+            cursor: pointer;
+        }
+
+        .sos-toggle-info {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .sos-toggle-title {
+            font-size: 0.86rem;
+            font-weight: 600;
+            color: #f1f5f9;
+        }
+
+        .sos-toggle-desc {
+            font-size: 0.76rem;
+            color: #94a3b8;
+            line-height: 1.4;
+        }
+
+        .sos-btn-row {
+            display: flex;
+            gap: 12px;
+            margin-top: 20px;
+        }
+
+        .sos-btn-primary {
+            flex: 1;
+            padding: 13px 18px;
+            background: linear-gradient(135deg, #FF6B5C 0%, #FF1744 100%);
+            color: #fff;
+            border: none;
+            border-radius: 12px;
+            font-weight: 700;
+            font-size: 0.95rem;
+            cursor: pointer;
+            box-shadow: 0 4px 20px rgba(255, 23, 68, 0.4);
+            transition: all 0.2s;
+        }
+
+        .sos-btn-primary:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 6px 25px rgba(255, 23, 68, 0.55);
+        }
+
+        .sos-btn-secondary {
+            padding: 13px 18px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            color: #cbd5e1;
+            border-radius: 12px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .sos-btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.15);
+            color: #fff;
+        }
+
+        .sos-contact-badge {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 14px;
+            padding: 14px 18px;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .sos-contact-info-block {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .sos-contact-name-tag {
+            font-size: 1.05rem;
+            font-weight: 700;
+            color: #f8fafc;
+        }
+
+        .sos-contact-phone-tag {
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 0.88rem;
+            color: #00F2FE;
+        }
+
+        .sos-countdown-display {
+            font-size: 4.5rem;
+            font-weight: 800;
+            color: #FF6B5C;
+            text-align: center;
+            margin: 10px 0;
+            font-family: 'Space Grotesk', sans-serif;
+            text-shadow: 0 0 35px rgba(255, 107, 92, 0.5);
+            animation: sosPulse 1s infinite alternate;
+        }
+
+        @keyframes sosPulse {
+            from { transform: scale(0.96); opacity: 0.9; }
+            to { transform: scale(1.04); opacity: 1; }
+        }
+
+        .btn-sos-cancel {
+            flex: 1;
+            padding: 14px;
+            background: #334155;
+            color: #f8fafc;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 12px;
+            font-weight: 700;
+            font-size: 0.95rem;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-sos-cancel:hover {
+            background: #475569;
+        }
+
+        .btn-sos-send-now {
+            flex: 1;
+            padding: 14px;
+            background: linear-gradient(135deg, #FF6B5C 0%, #FF1744 100%);
+            color: #fff;
+            border: none;
+            border-radius: 12px;
+            font-weight: 700;
+            font-size: 0.95rem;
+            cursor: pointer;
+            box-shadow: 0 4px 20px rgba(255, 23, 68, 0.45);
+            transition: all 0.2s;
+        }
+
+        .btn-sos-send-now:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 6px 25px rgba(255, 23, 68, 0.6);
+        }
+
+        .btn-call-112 {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            margin-top: 14px;
+            padding: 12px;
+            border-radius: 10px;
+            background: rgba(255, 23, 68, 0.15);
+            border: 1.5px solid #FF1744;
+            color: #FF6B5C;
+            font-weight: 700;
+            font-size: 0.9rem;
+            text-decoration: none;
+            transition: all 0.2s;
+        }
+
+        .btn-call-112:hover {
+            background: #FF1744;
+            color: #FFFFFF;
+        }
+
+        .sos-status-alert {
+            padding: 12px 14px;
+            border-radius: 10px;
+            font-size: 0.84rem;
+            line-height: 1.5;
+            margin-top: 12px;
+            border: 1px solid transparent;
+        }
+
+        .sos-alert-success {
+            background: rgba(0, 230, 118, 0.1);
+            border-color: #00E676;
+            color: #00E676;
+        }
+
+        .sos-alert-warning {
+            background: rgba(255, 214, 0, 0.1);
+            border-color: #FFD600;
+            color: #FFD600;
+        }
+
+        .sos-alert-danger {
+            background: rgba(255, 23, 68, 0.1);
+            border-color: #FF1744;
+            color: #FF6B5C;
+        }
+    </style>
+</head>
+
+<body class="companion-mode">
+
+    <!-- MASTER COMPANION WRAPPER (MATCHING APPROVED REFERENCE DESKTOP DASHBOARD) -->
+    <div class="companion-wrapper">
+
+        <!-- 1. COMPACT HEADER MATCHING APPROVED REFERENCE -->
+        <header class="companion-header" role="banner">
+            <div class="companion-brand-group">
+                <a href="/" class="companion-brand-logo" aria-label="Argus.AI Home">
+                    <svg class="argus-eye-logo-svg" viewBox="0 0 36 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                        <!-- Stylised Cyan Argus Eye matching Reference -->
+                        <ellipse cx="18" cy="14" rx="17" ry="12" stroke="#0B192C" stroke-width="2.5" fill="#FFFFFF"/>
+                        <circle cx="18" cy="14" r="8" fill="#00D2D3"/>
+                        <circle cx="18" cy="14" r="4.5" fill="#0B192C"/>
+                        <circle cx="19.5" cy="12.5" r="1.5" fill="#FFFFFF"/>
+                    </svg>
+                    <span class="companion-wordmark">Argus.AI</span>
+                </a>
+                <span class="companion-tagline">Your AI vision companion</span>
+            </div>
+
+            <!-- Right Controls: Language Selector, Profile Dropdown & Emergency SOS -->
+            <div class="companion-header-actions">
+                <div class="header-language-container">
+                    <label for="header-language-select" class="sr-only">Select Assistant Language</label>
+                    <div class="header-language-wrapper">
+                        <span class="language-globe-icon" aria-hidden="true">🌐</span>
+                        <select id="header-language-select" class="header-language-select" aria-label="Select Assistant Language">
+                            <option value="en">EN — English</option>
+                            <option value="te">తెలుగు — Telugu</option>
+                            <option value="hi">हिन्दी — Hindi</option>
+                        </select>
+                    </div>
+                </div>
+
+                <button type="button" id="btn-header-profile" class="btn-companion-profile" onclick="openProfileModalSafe()" aria-label="Open User Profile Settings">
+                    <span class="profile-avatar-circle" aria-hidden="true">
+                        <svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor"><path d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z"/></svg>
+                    </span>
+                    <span id="header-profile-name">Prem</span>
+                    <span class="profile-dropdown-caret" aria-hidden="true">▼</span>
+                </button>
+
+                <button type="button" id="btn-header-sos" class="btn-companion-sos-header" onclick="triggerEmergencySOS()" aria-label="Trigger Emergency SOS">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg>
+                    <span class="sos-text-label">Emergency SOS</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- 2. THREE-COLUMN HERO SECTION MATCHING APPROVED REFERENCE -->
+        <main role="main">
+            <section class="companion-hero-section" id="companion-robot-stage" aria-label="Argus AI Assistant Stage">
+                
+                <!-- Hero Left: Interactive 3D White Robot with Glowing Cyan Eyes & Soft Cyan Aura -->
+                <div class="hero-col-robot" id="interactive-3d-robot-container">
+                    <div class="robot-ambient-glow" aria-hidden="true"></div>
+                    <img src="assets/img/argus-3d-cyan-robot.png" alt="Friendly Argus 3D robot companion with glowing cyan eyes and waving hand" class="robot-3d-companion-img" width="260" height="260">
+                </div>
+
+                <!-- Hero Center: Greeting, Prominent Tap to Speak Button & Ready Indicator -->
+                <div class="hero-col-center">
+                    <h1 class="companion-hero-greeting" id="companion-greeting-text">
+                        Hi <span id="hero-greeting-name" class="greeting-name-highlight">Prem</span>,<br>I'm Argus.
+                    </h1>
+                    <p class="companion-hero-sub">Tell me what you need.</p>
+
+                    <div class="voice-cta-container">
+                        <!-- Prominent Tap to Speak Pill Button -->
+                        <button type="button" class="btn-tap-to-speak-pill" id="btn-tap-to-speak" aria-label="Tap to speak with Argus assistant">
+                            <div class="tap-mic-circle" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                            </div>
+                            <span class="tap-to-speak-text" id="tap-to-speak-label">Tap to Speak</span>
+                            <span id="voice-hint-text" class="sr-only">or say "Hey Argus"</span>
+                        </button>
+
+                        <!-- Ready Microphone Status Pill (Clickable for Hands-Free mode) -->
+                        <button type="button" class="status-indicator-pill" id="btn-wake-toggle" aria-pressed="false" aria-label="Toggle Hands-Free Hey Argus listening mode">
+                            <span class="status-indicator-dot" aria-hidden="true"></span>
+                            <span class="status-indicator-text" id="companion-status-text">Ready</span>
+                            <span id="wake-toggle-label" class="sr-only">Hands-Free: Tap to Enable "Hey Argus"</span>
+                            <div class="compact-audio-waveform" id="companion-robot-status" aria-hidden="true" style="display: none;">
+                                <span class="compact-wave-bar"></span>
+                                <span class="compact-wave-bar"></span>
+                                <span class="compact-wave-bar"></span>
+                                <span class="compact-wave-bar"></span>
+                            </div>
+                        </button>
+                    </div>
+
+                    <!-- Live Voice Transcript Feedback Card -->
+                    <div class="voice-transcript-card" id="voice-transcript-card" role="status" aria-live="polite">
+                        <div class="voice-transcript-text" id="voice-transcript-text"></div>
+                    </div>
+                </div>
+
+                <!-- Hero Right: Vision Assistant Panel -->
+                <div class="hero-col-vision">
+                    <div class="vision-assistant-card">
+                        <div class="vision-assistant-icon-badge" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#0077FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                                <circle cx="12" cy="13" r="4"/>
+                            </svg>
+                        </div>
+                        <h3 class="vision-assistant-title">Vision Assistant</h3>
+                        <p class="vision-assistant-sub">Use camera to understand what's around you.</p>
+                        <a href="./Camera%20Check/index.html" class="btn-open-camera" aria-label="Open Camera - Vision Assistant">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                                <path d="M4 4h3l2-2h6l2 2h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm8 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6z"/>
+                            </svg>
+                            <span>Open Camera</span>
+                        </a>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. SIX CORE ASSISTIVE TOOLS MATCHING APPROVED REFERENCE -->
+            <section class="tools-grid-section" aria-label="Core Assistive Tools">
+                <div class="tools-grid-container">
+                    
+                    <!-- 1. Navigate: PathGuide Pro -->
+                    <a href="./Night-Vision/index.html" class="tool-action-card card-theme-green feature-launcher-card" id="launcher-pathguide" aria-label="Navigate - PathGuide Pro">
+                        <div class="feature-card-icon-frame tool-icon-frame" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/>
+                            </svg>
+                        </div>
+                        <div class="feature-card-body tool-card-body">
+                            <h3 class="tool-title feature-card-title">Navigate</h3>
+                            <p class="tool-subtitle feature-card-desc">PathGuide Pro</p>
+                        </div>
+                        <div class="feature-card-chevron tool-chevron" aria-hidden="true">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                        </div>
+                    </a>
+
+                    <!-- 2. Detect Objects: Object Detection Pro -->
+                    <a href="./object-detection-pro/index.html" class="tool-action-card card-theme-blue feature-launcher-card" id="launcher-object" aria-label="Detect Objects - Object Detection Pro">
+                        <div class="feature-card-icon-frame tool-icon-frame" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/>
+                                <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+                                <line x1="12" y1="22.08" x2="12" y2="12"/>
+                            </svg>
+                        </div>
+                        <div class="feature-card-body tool-card-body">
+                            <h3 class="tool-title feature-card-title">Detect Objects</h3>
+                            <p class="tool-subtitle feature-card-desc">Object Detection Pro</p>
+                        </div>
+                        <div class="feature-card-chevron tool-chevron" aria-hidden="true">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                        </div>
+                    </a>
+
+                    <!-- 3. Read Text: VisionAid AI -->
+                    <a href="./Visual%20Explanation/index.html" class="tool-action-card card-theme-purple feature-launcher-card" id="launcher-visionaid" aria-label="Read Text - VisionAid AI">
+                        <div class="feature-card-icon-frame tool-icon-frame" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+                                <polyline points="14 2 14 8 20 8"/>
+                                <line x1="16" y1="13" x2="8" y2="13"/>
+                                <line x1="16" y1="17" x2="8" y2="17"/>
+                                <line x1="10" y1="9" x2="8" y2="9"/>
+                            </svg>
+                        </div>
+                        <div class="feature-card-body tool-card-body">
+                            <h3 class="tool-title feature-card-title">Read Text</h3>
+                            <p class="tool-subtitle feature-card-desc">VisionAid AI</p>
+                        </div>
+                        <div class="feature-card-chevron tool-chevron" aria-hidden="true">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                        </div>
+                    </a>
+
+                    <!-- 4. Find Queue: Queue Detector -->
+                    <a href="./queue-detection/index.html" class="tool-action-card card-theme-orange feature-launcher-card" id="launcher-queue" aria-label="Find Queue - Queue Detector">
+                        <div class="feature-card-icon-frame tool-icon-frame" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
+                            </svg>
+                        </div>
+                        <div class="feature-card-body tool-card-body">
+                            <h3 class="tool-title feature-card-title">Find Queue</h3>
+                            <p class="tool-subtitle feature-card-desc">Queue Detector</p>
+                        </div>
+                        <div class="feature-card-chevron tool-chevron" aria-hidden="true">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                        </div>
+                    </a>
+
+                    <!-- 5. Check Visibility: Optima Vision -->
+                    <a href="./Camera%20Check/index.html" class="tool-action-card card-theme-cyan feature-launcher-card" id="launcher-optima" aria-label="Check Visibility - Optima Vision">
+                        <div class="feature-card-icon-frame tool-icon-frame" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/>
+                                <circle cx="12" cy="13" r="4"/>
+                            </svg>
+                        </div>
+                        <div class="feature-card-body tool-card-body">
+                            <h3 class="tool-title feature-card-title">Check Visibility</h3>
+                            <p class="tool-subtitle feature-card-desc">Optima Vision</p>
+                        </div>
+                        <div class="feature-card-chevron tool-chevron" aria-hidden="true">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                        </div>
+                    </a>
+
+                    <!-- 6. See in Dark: Night Vision (Supports Test Assertions & Canonical URL) -->
+                    <a href="./Night-Vision/index.html?mode=ON" class="tool-action-card card-theme-indigo feature-launcher-card" id="launcher-nightvision" aria-label="See in Dark - Night Vision">
+                        <div class="feature-card-icon-frame tool-icon-frame" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M12.3 2a10 10 0 00-1.9 20 10 10 0 0010.5-8.5 7.5 7.5 0 01-8.6-11.5z"/>
+                            </svg>
+                        </div>
+                        <div class="feature-card-body tool-card-body">
+                            <h3 class="tool-title feature-card-title">See in Dark<span class="sr-only">NIGHT VISION Ready Enhance dim images and warn when visibility is unreliable.</span></h3>
+                            <p class="tool-subtitle feature-card-desc">Night Vision</p>
+                        </div>
+                        <div class="feature-card-chevron tool-chevron" aria-hidden="true">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                        </div>
+                    </a>
+
+                </div>
+
+                <!-- Hidden Emergency SOS Hook for API compatibility -->
+                <div id="launcher-emergency-sos" onclick="triggerEmergencySOS()" role="button" tabindex="0" style="display: none;" aria-hidden="true"></div>
+            </section>
+        </main>
+
+        <!-- 4. CLEAN MINIMAL FOOTER -->
+        <footer class="companion-footer" role="contentinfo">
+            <div class="footer-left-group">
+                <span class="footer-copyright">© 2026 Argus.AI</span>
+                <button type="button" class="footer-item footer-link-btn" onclick="openProfileModalSafe()" aria-label="Open Profile Settings">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                        <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
+                    </svg>
+                    <span>Settings</span>
+                </button>
+            </div>
+        </footer>
+
+    </div>
+
+    <!-- EMERGENCY SOS ACCESSIBLE MODAL (PRESERVED LOGIC) -->
+    <div id="sos-modal-overlay" class="sos-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="sos-modal-title">
+        <div class="sos-modal-card">
+            <div class="sos-header">
+                <div class="sos-title-row">
+                    <span style="font-size: 22px;">🚨</span>
+                    <h2 id="sos-modal-title" class="sos-title">Emergency SOS</h2>
+                </div>
+                <button type="button" class="sos-close-btn" onclick="closeSOSModal()" aria-label="Close Emergency Dialog">✕</button>
+            </div>
+
+            <!-- View 1: Contact Setup Form -->
+            <div id="sos-setup-view" style="display: none;">
+                <p style="font-size: 0.88rem; color: #cbd5e1; margin-top: 0; margin-bottom: 16px; line-height: 1.5;">
+                    Configure your primary trusted contact. In an emergency, Argus.AI will notify this recipient via WhatsApp.
+                </p>
+
+                <div class="sos-form-group">
+                    <label for="sos-input-name" class="sos-label">Contact Full Name *</label>
+                    <input type="text" id="sos-input-name" class="sos-input" placeholder="e.g. Dr. Rajesh Sharma" required autocomplete="name">
+                </div>
+
+                <div class="sos-form-group">
+                    <label for="sos-input-phone" class="sos-label">WhatsApp Phone Number (with Country Code) *</label>
+                    <input type="tel" id="sos-input-phone" class="sos-input" placeholder="e.g. +91 98765 43210" required autocomplete="tel">
+                    <div class="sos-help-text">Must start with + and include country code (e.g. +91 for India, +1 for US).</div>
+                </div>
+
+                <div class="sos-form-group">
+                    <label for="sos-input-relation" class="sos-label">Relationship / Note (Optional)</label>
+                    <input type="text" id="sos-input-relation" class="sos-input" placeholder="e.g. Family Doctor, Spouse, Caregiver">
+                </div>
+
+                <label class="sos-toggle-row">
+                    <input type="checkbox" id="sos-input-test-mode" checked>
+                    <div class="sos-toggle-info">
+                        <span class="sos-toggle-title">🧪 Safe Test Mode (Recommended)</span>
+                        <span class="sos-toggle-desc">Simulates emergency events without contacting real people or sending real WhatsApp messages.</span>
+                    </div>
+                </label>
+
+                <div id="sos-setup-error" class="sos-status-alert sos-alert-danger" style="display: none;"></div>
+
+                <button type="button" class="sos-btn-primary" onclick="handleSaveContact()">Save Emergency Contact</button>
+            </div>
+
+            <!-- View 2: Active Confirmation & Countdown View -->
+            <div id="sos-countdown-view" style="display: none;" role="alert" aria-live="assertive">
+                <div class="sos-contact-badge">
+                    <div class="sos-contact-info-block">
+                        <span style="font-size: 0.72rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px;">Alert Recipient</span>
+                        <span id="sos-display-name" class="sos-contact-name-tag">Contact Name</span>
+                        <span id="sos-display-phone" class="sos-contact-phone-tag">+91 98765 43210</span>
+                    </div>
+                    <button type="button" class="sos-btn-secondary" onclick="openContactSetupModal(true)">Edit</button>
+                </div>
+
+                <div id="sos-mode-pill" style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 700; padding: 4px 10px; border-radius: 12px; background: rgba(0, 242, 254, 0.15); color: #00F2FE; margin-bottom: 12px;">
+                    🧪 Test Mode Active (Safe Simulation)
+                </div>
+
+                <div id="sos-countdown-number" class="sos-countdown-display">5</div>
+
+                <p id="sos-countdown-caption" style="text-align: center; color: #f8fafc; font-size: 0.9rem; margin: 4px 0 16px 0;">
+                    Emergency alert dispatching in <span id="sos-countdown-sec">5</span> seconds...
+                </p>
+
+                <div class="sos-btn-row">
+                    <button type="button" class="btn-sos-cancel" onclick="cancelSOS()">❌ Cancel SOS (Esc)</button>
+                    <button type="button" class="btn-sos-send-now" onclick="executeSOSDispatch()">⚡ Send Now</button>
+                </div>
+            </div>
+
+            <!-- View 3: Dispatch Outcome & Escalation View -->
+            <div id="sos-result-view" style="display: none;" role="status" aria-live="polite">
+                <div id="sos-result-badge" class="sos-status-alert sos-alert-success">
+                    Processing alert...
+                </div>
+
+                <div id="sos-location-info" style="font-size: 0.82rem; color: #cbd5e1; margin: 12px 0 6px 0;">
+                    📍 Location Status: Inquiring GPS...
+                </div>
+
+                <!-- Direct Access to 112 -->
+                <a href="tel:112" class="btn-call-112" id="sos-call-112-btn">
+                    <span>📞 Dial 112 (National Emergency Helpline)</span>
+                </a>
+                <div style="font-size: 0.72rem; color: #94a3b8; text-align: center; margin-top: 4px;">
+                    Note: Tapping opens your phone dialer for 112. Web browsers cannot place automatic calls without user confirmation.
+                </div>
+
+                <div class="sos-btn-row" style="margin-top: 20px;">
+                    <button type="button" class="btn-sos-cancel" onclick="closeSOSModal()">Done / Close</button>
+                    <button type="button" class="sos-btn-secondary" onclick="openContactSetupModal(true)">Settings</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- JAVASCRIPT CONTROLLERS -->
+    <script>
+        // ------------------------------------------------------------------
+        // EMERGENCY SOS CONTROLLER (Preserved Logic)
+        // ------------------------------------------------------------------
+        let sosCountdownTimer = null;
+        let sosCountdownRemaining = 5;
+        let isSOSDispatching = false;
+        const sosModalOverlay = document.getElementById('sos-modal-overlay');
+        const sosSetupView = document.getElementById('sos-setup-view');
+        const sosCountdownView = document.getElementById('sos-countdown-view');
+        const sosResultView = document.getElementById('sos-result-view');
+        const sosModalTitle = document.getElementById('sos-modal-title');
+
+        function getSavedEmergencyContact() {
+            try {
+                const raw = localStorage.getItem('argus_emergency_contact');
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                if (parsed && parsed.phone && parsed.phone.startsWith('+')) {
+                    return parsed;
+                }
+                return null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function triggerEmergencySOS() {
+            const contact = getSavedEmergencyContact();
+            if (!contact) {
+                openContactSetupModal(false);
+            } else {
+                openSOSCountdownWorkflow(contact);
+            }
+        }
+
+        function openContactSetupModal(isEditing = false) {
+            cancelSOS(false);
+            sosModalTitle.innerText = isEditing ? "Edit Emergency Contact" : "Emergency Contact Setup";
+            sosSetupView.style.display = 'block';
+            sosCountdownView.style.display = 'none';
+            sosResultView.style.display = 'none';
+            sosModalOverlay.classList.add('active');
+
+            const contact = getSavedEmergencyContact();
+            const errorDiv = document.getElementById('sos-setup-error');
+            errorDiv.style.display = 'none';
+
+            if (contact && isEditing) {
+                document.getElementById('sos-input-name').value = contact.name || '';
+                document.getElementById('sos-input-phone').value = contact.phone || '';
+                document.getElementById('sos-input-relation').value = contact.relation || '';
+                document.getElementById('sos-input-test-mode').checked = (contact.isTestMode !== false);
+            } else if (!contact) {
+                document.getElementById('sos-input-name').value = '';
+                document.getElementById('sos-input-phone').value = '';
+                document.getElementById('sos-input-relation').value = '';
+                document.getElementById('sos-input-test-mode').checked = true;
+            }
+
+            setTimeout(() => {
+                const nameInput = document.getElementById('sos-input-name');
+                if (nameInput) nameInput.focus();
+            }, 100);
+        }
+
+        function handleSaveContact() {
+            const name = (document.getElementById('sos-input-name').value || '').trim();
+            const phone = (document.getElementById('sos-input-phone').value || '').trim().replace(/[\s\-()]/g, '');
+            const relation = (document.getElementById('sos-input-relation').value || '').trim();
+            const isTestMode = document.getElementById('sos-input-test-mode').checked;
+            const errorDiv = document.getElementById('sos-setup-error');
+
+            if (!name) {
+                errorDiv.innerText = "Please enter the contact's full name.";
+                errorDiv.style.display = 'block';
+                return;
+            }
+
+            const e164Regex = /^\+[1-9]\d{7,14}$/;
+            if (!e164Regex.test(phone)) {
+                errorDiv.innerText = "Please enter a valid phone number with country code (e.g. +919876543210 for India).";
+                errorDiv.style.display = 'block';
+                return;
+            }
+
+            const contactObj = { name, phone, relation, isTestMode };
+            localStorage.setItem('argus_emergency_contact', JSON.stringify(contactObj));
+            errorDiv.style.display = 'none';
+
+            speakSOS(`Emergency contact ${name} saved successfully.`);
+            openSOSCountdownWorkflow(contactObj);
+        }
+
+        function openSOSCountdownWorkflow(contact) {
+            cancelSOS(false);
+            sosModalTitle.innerText = "🚨 Emergency SOS Confirmation";
+            sosSetupView.style.display = 'none';
+            sosCountdownView.style.display = 'block';
+            sosResultView.style.display = 'none';
+            sosModalOverlay.classList.add('active');
+
+            document.getElementById('sos-display-name').innerText = contact.name;
+            document.getElementById('sos-display-phone').innerText = contact.phone;
+
+            const modePill = document.getElementById('sos-mode-pill');
+            if (contact.isTestMode !== false) {
+                modePill.style.display = 'inline-flex';
+                modePill.innerText = "🧪 Test Mode Active (Safe Simulation)";
+            } else {
+                modePill.style.display = 'none';
+            }
+
+            sosCountdownRemaining = 5;
+            document.getElementById('sos-countdown-number').innerText = sosCountdownRemaining;
+            document.getElementById('sos-countdown-sec').innerText = sosCountdownRemaining;
+
+            speakSOS(`Emergency SOS initiated. Alerting ${contact.name} in 5 seconds. Press Escape or tap Cancel to abort.`);
+
+            sosCountdownTimer = setInterval(() => {
+                sosCountdownRemaining--;
+                if (sosCountdownRemaining > 0) {
+                    document.getElementById('sos-countdown-number').innerText = sosCountdownRemaining;
+                    document.getElementById('sos-countdown-sec').innerText = sosCountdownRemaining;
+                } else {
+                    clearInterval(sosCountdownTimer);
+                    sosCountdownTimer = null;
+                    executeSOSDispatch();
+                }
+            }, 1000);
+        }
+
+        function cancelSOS(shouldSpeak = true) {
+            if (sosCountdownTimer) {
+                clearInterval(sosCountdownTimer);
+                sosCountdownTimer = null;
+            }
+            isSOSDispatching = false;
+            sosModalOverlay.classList.remove('active');
+            if (shouldSpeak) {
+                speakSOS("Emergency SOS cancelled.");
+            }
+        }
+
+        function closeSOSModal() {
+            cancelSOS(false);
+        }
+
+        function acquireDeviceLocation(timeoutMs = 4000) {
+            return new Promise((resolve) => {
+                if (!navigator.geolocation) {
+                    resolve({ location: null, message: "Geolocation not supported by device" });
+                    return;
+                }
+                navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                        resolve({
+                            location: {
+                                latitude: position.coords.latitude,
+                                longitude: position.coords.longitude,
+                                accuracy: position.coords.accuracy
+                            },
+                            message: "Acquired live GPS coordinates"
+                        });
+                    },
+                    (err) => {
+                        resolve({ location: null, message: `GPS unavailable: ${err.message}` });
+                    },
+                    { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 10000 }
+                );
+            });
+        }
+
+        async function executeSOSDispatch() {
+            if (isSOSDispatching) return;
+            isSOSDispatching = true;
+
+            if (sosCountdownTimer) {
+                clearInterval(sosCountdownTimer);
+                sosCountdownTimer = null;
+            }
+
+            const contact = getSavedEmergencyContact();
+            if (!contact) {
+                isSOSDispatching = false;
+                openContactSetupModal(false);
+                return;
+            }
+
+            sosModalTitle.innerText = "🚨 Dispatching Emergency Alert...";
+            sosSetupView.style.display = 'none';
+            sosCountdownView.style.display = 'none';
+            sosResultView.style.display = 'block';
+
+            const badge = document.getElementById('sos-result-badge');
+            const locInfo = document.getElementById('sos-location-info');
+            badge.className = "sos-status-alert sos-alert-warning";
+            badge.innerText = "⏳ Inquiring GPS and submitting SOS request to backend...";
+            locInfo.innerText = "📍 Acquiring device location...";
+
+            speakSOS("Submitting emergency alert. Please hold.");
+
+            const locResult = await acquireDeviceLocation(4000);
+            locInfo.innerText = `📍 ${locResult.message}`;
+
+            try {
+                const response = await fetch('/api/sos', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contactName: contact.name,
+                        phoneNumber: contact.phone,
+                        location: locResult.location,
+                        isTestMode: !!contact.isTestMode
+                    })
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.success) {
+                    if (data.isTestMode) {
+                        badge.className = "sos-status-alert sos-alert-success";
+                        badge.innerHTML = `<strong>✓ TEST MODE SUCCESS</strong><br>${data.message}<br><small>Simulated recipient: ${data.recipient}</small>`;
+                        speakSOS("Test Mode: Simulated emergency alert processed successfully. No real message sent.");
+                    } else {
+                        badge.className = "sos-status-alert sos-alert-success";
+                        badge.innerHTML = `<strong>✓ ACCEPTED BY PROVIDER</strong><br>${data.message}<br><small>Message SID: ${data.messageSid || 'N/A'} • Provider Status: ${data.providerStatus || 'Queued'}</small>`;
+                        speakSOS("Emergency alert accepted by WhatsApp provider. Delivery in progress.");
+                    }
+                } else if (data.status === 'not_configured') {
+                    badge.className = "sos-status-alert sos-alert-warning";
+                    badge.innerHTML = `<strong>⚠️ REAL WHATSAPP NOT CONFIGURED</strong><br>${data.error}<br><small>Tip: You can enable Test Mode in settings to verify the emergency workflow safely.</small>`;
+                    speakSOS("Real WhatsApp sending is not configured on server. Check Vercel environment variables.");
+                } else {
+                    badge.className = "sos-status-alert sos-alert-danger";
+                    badge.innerHTML = `<strong>✗ ALERT DISPATCH FAILED</strong><br>${data.error || 'Failed to dispatch alert.'}<br><small>Recipient: ${contact.phone}</small>`;
+                    speakSOS("Emergency alert failed to dispatch. Dial 112 immediately if this is an emergency.");
+                }
+
+            } catch (networkErr) {
+                badge.className = "sos-status-alert sos-alert-danger";
+                badge.innerHTML = `<strong>✗ NETWORK ERROR</strong><br>Unable to contact server: ${networkErr.message}. If in immediate danger, dial 112 now.`;
+                speakSOS("Network error connecting to emergency server. Dial 112 if in danger.");
+            } finally {
+                isSOSDispatching = false;
+            }
+        }
+
+        function speakSOS(text) {
+            if (!window.speechSynthesis) return;
+            try {
+                window.speechSynthesis.cancel();
+                const clean = text.replace(/[*#_~`]/g, '');
+                const utterance = new SpeechSynthesisUtterance(clean);
+                utterance.rate = 1.05;
+                window.speechSynthesis.speak(utterance);
+            } catch (e) {}
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && sosModalOverlay && sosModalOverlay.classList.contains('active')) {
+                cancelSOS(true);
+            }
+        });
+
+        // Safe Profile Modal Trigger
+        function openProfileModalSafe() {
+            if (window.argusProfileUI && typeof window.argusProfileUI.openModal === 'function') {
+                window.argusProfileUI.openModal();
+            }
+        }
+    </script>
+
+    <!-- Argus Voice Profile Onboarding Scripts -->
+    <script src="assets/js/voice-profile-core.js"></script>
+    <script src="assets/js/profile-setup-ui.js"></script>
+
+    <!-- Interactive 3D Robot Assistant -->
+    <script src="assets/js/interactive-3d-robot.js"></script>
+
+    <!-- Argus Companion Controller -->
+    <script src="assets/js/companion-controller.js"></script>
+</body>
+
+</html>

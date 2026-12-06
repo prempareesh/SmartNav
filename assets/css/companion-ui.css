@@ -1,0 +1,964 @@
+/* ==========================================================================
+   ARGUS.AI — FINAL UI/UX TRANSFORMATION (APPROVED REFERENCE SYSTEM)
+   Theme: Pearl White / Pale Ice-Blue, Midnight Navy, Electric Cyan Glow
+   Design Source of Truth: Approved Reference Mockup (Desktop + Mobile)
+   ========================================================================== */
+
+:root {
+  /* Canvas & Card Surfaces */
+  --argus-page-bg: #E8EEF5;
+  --argus-page-bg-gradient: radial-gradient(circle at 50% 120px, #FFFFFF 0%, #E8EEF5 80%);
+  --argus-card-surface: #FFFFFF;
+  --argus-panel-surface: #F8FAFD;
+  --argus-border: #E2E8F0;
+  --argus-border-subtle: #EDF2F7;
+
+  /* Midnight Navy & Royal Blue */
+  --argus-navy: #0B192C;
+  --argus-navy-light: #162A45;
+  --argus-blue: #0077FF;
+  --argus-blue-hover: #0060DF;
+
+  /* Electric Cyan / Teal Glow */
+  --argus-cyan: #00D2D3;
+  --argus-cyan-glow: rgba(0, 210, 211, 0.45);
+  --argus-cyan-tint: rgba(0, 210, 211, 0.12);
+
+  /* Typography Colors */
+  --argus-text-title: #0B192C;
+  --argus-text-body: #475569;
+  --argus-text-muted: #64748B;
+  --argus-text-white: #FFFFFF;
+
+  /* Pastel Tool Frame Colors (Exact reference matches) */
+  --tool-green-bg: #E6F9F0;
+  --tool-green-fg: #10B981;
+  --tool-blue-bg: #E0F2FE;
+  --tool-blue-fg: #0284C7;
+  --tool-purple-bg: #F3E8FF;
+  --tool-purple-fg: #8B5CF6;
+  --tool-orange-bg: #FFEDD5;
+  --tool-orange-fg: #EA580C;
+  --tool-cyan-bg: #E0F2FE;
+  --tool-cyan-fg: #0284C7;
+  --tool-indigo-bg: #EDE9FE;
+  --tool-indigo-fg: #6366F1;
+
+  /* Emergency SOS Coral/Red */
+  --argus-sos-red: #EF4444;
+  --argus-sos-red-hover: #DC2626;
+  --argus-sos-shadow: rgba(239, 68, 68, 0.35);
+
+  /* Elevation & Shadows */
+  --argus-shadow-dashboard: 0 20px 60px rgba(11, 25, 44, 0.08), 0 2px 10px rgba(11, 25, 44, 0.02);
+  --argus-shadow-card: 0 2px 8px rgba(11, 25, 44, 0.04);
+  --argus-shadow-card-hover: 0 8px 24px rgba(11, 25, 44, 0.08);
+  --argus-shadow-cta: 0 0 28px rgba(0, 210, 211, 0.45), 0 8px 24px rgba(11, 25, 44, 0.35);
+
+  /* Typography */
+  --argus-font: 'Inter', 'Noto Sans Telugu', 'Noto Sans Devanagari', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --argus-font-display: 'Inter', 'Noto Sans Telugu', 'Noto Sans Devanagari', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+/* Accessibility utility */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Body: Pale pearl-grey / ice blue canvas */
+body.companion-mode {
+  background-color: var(--argus-page-bg);
+  background-image: var(--argus-page-bg-gradient);
+  background-attachment: fixed;
+  color: var(--argus-text-body);
+  font-family: var(--argus-font);
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Master Centered Dashboard Frame matching Approved Desktop Reference */
+.companion-wrapper {
+  max-width: 1140px;
+  margin: 24px auto;
+  padding: 24px 32px 28px 32px;
+  background: var(--argus-card-surface);
+  border: 1px solid var(--argus-border);
+  border-radius: 28px;
+  box-shadow: var(--argus-shadow-dashboard);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+/* ==========================================================================
+   1. COMPACT HEADER MATCHING REFERENCE
+   ========================================================================== */
+.companion-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--argus-border-subtle);
+  gap: 16px;
+}
+
+.companion-brand-group {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.companion-brand-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+}
+
+.argus-eye-logo-svg {
+  width: 38px;
+  height: 30px;
+  flex-shrink: 0;
+}
+
+.companion-wordmark {
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--argus-navy);
+}
+
+.companion-tagline {
+  font-size: 0.85rem;
+  color: var(--argus-text-muted);
+  font-weight: 500;
+}
+
+/* Right Header Actions: Profile Pill & Emergency SOS */
+.companion-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Header Language Selector */
+.header-language-container {
+  display: inline-flex;
+  align-items: center;
+}
+
+.header-language-wrapper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #F8FAFC;
+  border: 1px solid var(--argus-border);
+  border-radius: 9999px;
+  padding: 7px 12px 7px 10px;
+  color: var(--argus-navy);
+  font-size: 0.88rem;
+  font-weight: 600;
+  transition: all 0.2s ease;
+}
+
+.header-language-wrapper:hover,
+.header-language-wrapper:focus-within {
+  background: #EDF2F7;
+  border-color: #CBD5E1;
+}
+
+.language-globe-icon {
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.header-language-select {
+  background: transparent;
+  border: none;
+  color: var(--argus-navy);
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  padding-right: 4px;
+}
+
+.header-language-select option {
+  background: #FFFFFF;
+  color: var(--argus-navy);
+  font-family: inherit;
+  font-weight: 500;
+  padding: 6px;
+}
+
+.btn-companion-profile {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #F8FAFC;
+  border: 1px solid var(--argus-border);
+  border-radius: 9999px;
+  padding: 8px 14px 8px 10px;
+  color: var(--argus-navy);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-family: inherit;
+}
+
+.btn-companion-profile:hover {
+  background: #EDF2F7;
+  border-color: #CBD5E1;
+}
+
+.profile-avatar-circle {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--argus-navy);
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.profile-dropdown-caret {
+  font-size: 0.68rem;
+  color: var(--argus-text-muted);
+  margin-left: 2px;
+}
+
+.btn-companion-sos-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--argus-sos-red);
+  color: #FFFFFF;
+  border: none;
+  border-radius: 9999px;
+  padding: 9px 18px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 14px var(--argus-sos-shadow);
+  transition: all 0.2s ease;
+  font-family: inherit;
+}
+
+.btn-companion-sos-header:hover {
+  background: var(--argus-sos-red-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px var(--argus-sos-shadow);
+}
+
+.btn-companion-sos-header:active {
+  transform: translateY(0);
+}
+
+/* ==========================================================================
+   2. THREE-COLUMN HERO SECTION MATCHING APPROVED REFERENCE
+   ========================================================================== */
+.companion-hero-section {
+  display: grid;
+  grid-template-columns: 280px 1fr 270px;
+  gap: 28px;
+  align-items: center;
+  padding: 24px 0 32px 0;
+  position: relative;
+}
+
+/* Left Hero: 3D Robot with Cyan Aura */
+.hero-col-robot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.robot-ambient-glow {
+  position: absolute;
+  width: 250px;
+  height: 250px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--argus-cyan-tint) 0%, transparent 72%);
+  z-index: 0;
+  pointer-events: none;
+}
+
+.robot-3d-companion-img {
+  position: relative;
+  z-index: 1;
+  width: 250px;
+  height: auto;
+  max-height: 260px;
+  object-fit: contain;
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  filter: drop-shadow(0 12px 24px rgba(0, 30, 60, 0.08));
+}
+
+.hero-col-robot:hover .robot-3d-companion-img {
+  transform: translateY(-4px) scale(1.02);
+}
+
+/* Center Hero: Greeting, Speak CTA, Ready Status */
+.hero-col-center {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: left;
+  padding: 0 8px;
+}
+
+.companion-hero-greeting {
+  font-size: 2.75rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  color: var(--argus-navy);
+  margin: 0 0 8px 0;
+}
+
+.greeting-name-highlight {
+  color: var(--argus-blue);
+}
+
+.companion-hero-sub {
+  font-size: 1.15rem;
+  color: var(--argus-text-muted);
+  font-weight: 500;
+  margin: 0 0 24px 0;
+}
+
+/* CTA & Status Stack */
+.voice-cta-container {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.btn-tap-to-speak-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  background: linear-gradient(135deg, #0B192C 0%, #162A45 100%);
+  color: #FFFFFF;
+  border: 1px solid rgba(0, 210, 211, 0.3);
+  border-radius: 9999px;
+  padding: 12px 30px 12px 16px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--argus-shadow-cta);
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  font-family: inherit;
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-tap-to-speak-pill:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 0 35px rgba(0, 210, 211, 0.6), 0 12px 28px rgba(11, 25, 44, 0.4);
+  border-color: var(--argus-cyan);
+}
+
+.btn-tap-to-speak-pill:active {
+  transform: translateY(0);
+}
+
+/* Cyan Mic Circle Inside Pill */
+.tap-mic-circle {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(0, 210, 211, 0.18);
+  border: 1.5px solid var(--argus-cyan);
+  color: var(--argus-cyan);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 0.2s;
+}
+
+.btn-tap-to-speak-pill:hover .tap-mic-circle {
+  background: var(--argus-cyan);
+  color: var(--argus-navy);
+}
+
+.tap-to-speak-text {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* Status Indicator Pill (Ready / Listening / Speaking) */
+.status-indicator-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  border: none;
+  padding: 4px 10px;
+  color: var(--argus-navy);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 9999px;
+  transition: all 0.2s;
+  font-family: inherit;
+}
+
+.status-indicator-pill:hover {
+  background: #F1F5F9;
+}
+
+.status-indicator-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10B981;
+  display: inline-block;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.6);
+}
+
+.status-indicator-pill.active-listening .status-indicator-dot {
+  background: var(--argus-cyan);
+  box-shadow: 0 0 10px var(--argus-cyan);
+  animation: statusPulse 1.2s infinite;
+}
+
+@keyframes statusPulse {
+  0% { transform: scale(0.9); opacity: 0.8; }
+  50% { transform: scale(1.3); opacity: 1; }
+  100% { transform: scale(0.9); opacity: 0.8; }
+}
+
+/* Active Audio Waveform when listening */
+.compact-audio-waveform {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 14px;
+  margin-left: 4px;
+}
+
+.compact-wave-bar {
+  width: 2.5px;
+  height: 100%;
+  background: var(--argus-cyan);
+  border-radius: 2px;
+  animation: waveBounce 0.8s ease-in-out infinite alternate;
+}
+
+.compact-wave-bar:nth-child(2) { animation-delay: 0.2s; }
+.compact-wave-bar:nth-child(3) { animation-delay: 0.4s; }
+.compact-wave-bar:nth-child(4) { animation-delay: 0.1s; }
+
+@keyframes waveBounce {
+  from { height: 4px; }
+  to { height: 14px; }
+}
+
+/* Live Voice Transcript Card */
+.voice-transcript-card {
+  margin-top: 14px;
+  padding: 8px 14px;
+  background: #F8FAFC;
+  border: 1px solid var(--argus-border);
+  border-radius: 12px;
+  font-size: 0.84rem;
+  color: var(--argus-text-body);
+  display: none;
+  max-width: 380px;
+}
+
+.voice-transcript-card.active {
+  display: block;
+}
+
+/* Right Hero: Vision Assistant Card */
+.hero-col-vision {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.vision-assistant-card {
+  width: 100%;
+  max-width: 270px;
+  background: var(--argus-panel-surface);
+  border: 1px solid #E2EAF2;
+  border-radius: 22px;
+  padding: 24px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  box-shadow: 0 4px 16px rgba(11, 25, 44, 0.03);
+  transition: all 0.25s ease;
+}
+
+.vision-assistant-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(11, 25, 44, 0.06);
+  border-color: #CBD5E1;
+}
+
+.vision-assistant-icon-badge {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: #E0F2FE;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--argus-blue);
+  margin-bottom: 12px;
+}
+
+.vision-assistant-title {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--argus-navy);
+  margin: 0 0 6px 0;
+  letter-spacing: -0.01em;
+}
+
+.vision-assistant-sub {
+  font-size: 0.82rem;
+  color: var(--argus-text-muted);
+  line-height: 1.4;
+  margin: 0 0 18px 0;
+}
+
+.btn-open-camera {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--argus-navy);
+  color: #FFFFFF;
+  text-decoration: none;
+  border-radius: 9999px;
+  padding: 10px 20px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  transition: all 0.2s ease;
+}
+
+.btn-open-camera:hover {
+  background: var(--argus-navy-light);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(11, 25, 44, 0.2);
+}
+
+/* ==========================================================================
+   3. SIX CORE ASSISTIVE TOOLS GRID MATCHING APPROVED REFERENCE
+   ========================================================================== */
+.tools-grid-section {
+  margin-top: 10px;
+}
+
+.tools-grid-container {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+/* Feature Launcher Card */
+.tool-action-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: #FFFFFF;
+  border: 1px solid #E8EEF5;
+  border-radius: 18px;
+  padding: 16px 20px;
+  text-decoration: none;
+  box-shadow: var(--argus-shadow-card);
+  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
+  cursor: pointer;
+}
+
+.tool-action-card:hover {
+  transform: translateY(-2px);
+  border-color: #CBD5E1;
+  box-shadow: var(--argus-shadow-card-hover);
+}
+
+.tool-action-card:active {
+  transform: translateY(0);
+}
+
+/* Pastel Icon Frame */
+.tool-icon-frame {
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
+}
+
+.tool-action-card:hover .tool-icon-frame {
+  transform: scale(1.05);
+}
+
+.tool-icon-frame svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* Themed Colors for 6 Tools */
+.card-theme-green .tool-icon-frame {
+  background: var(--tool-green-bg);
+  color: var(--tool-green-fg);
+}
+
+.card-theme-blue .tool-icon-frame {
+  background: var(--tool-blue-bg);
+  color: var(--tool-blue-fg);
+}
+
+.card-theme-purple .tool-icon-frame {
+  background: var(--tool-purple-bg);
+  color: var(--tool-purple-fg);
+}
+
+.card-theme-orange .tool-icon-frame {
+  background: var(--tool-orange-bg);
+  color: var(--tool-orange-fg);
+}
+
+.card-theme-cyan .tool-icon-frame {
+  background: var(--tool-cyan-bg);
+  color: var(--tool-cyan-fg);
+}
+
+.card-theme-indigo .tool-icon-frame {
+  background: var(--tool-indigo-bg);
+  color: var(--tool-indigo-fg);
+}
+
+/* Text Body */
+.tool-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.tool-title {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--argus-navy);
+  margin: 0;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tool-subtitle {
+  font-size: 0.82rem;
+  color: var(--argus-text-muted);
+  font-weight: 500;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Chevron */
+.tool-chevron {
+  color: #94A3B8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+
+.tool-action-card:hover .tool-chevron {
+  transform: translateX(3px);
+  color: var(--argus-blue);
+}
+
+/* ==========================================================================
+   4. COMPACT FOOTER MATCHING APPROVED REFERENCE
+   ========================================================================== */
+.companion-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--argus-border-subtle);
+  padding-top: 20px;
+  margin-top: 32px;
+  color: var(--argus-text-muted);
+  font-size: 0.86rem;
+  gap: 16px;
+}
+
+.footer-left-group {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.footer-copyright {
+  font-weight: 600;
+  color: var(--argus-text-muted);
+}
+
+.footer-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--argus-text-muted);
+  font-weight: 500;
+}
+
+.footer-link-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+  color: var(--argus-text-muted);
+  transition: color 0.2s;
+}
+
+.footer-link-btn:hover {
+  color: var(--argus-navy);
+}
+
+.footer-caret {
+  font-size: 0.65rem;
+  color: #94A3B8;
+  margin-left: 2px;
+}
+
+.footer-right-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--argus-text-muted);
+  font-weight: 500;
+}
+
+/* ==========================================================================
+   5. RESPONSIVE MOBILE LAYOUT MATCHING MOBILE PHONE FRAME IN REFERENCE
+   ========================================================================== */
+@media (max-width: 900px) {
+  .companion-hero-section {
+    grid-template-columns: 220px 1fr;
+  }
+  .hero-col-vision {
+    grid-column: span 2;
+    justify-content: center;
+  }
+  .vision-assistant-card {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 768px) {
+  body.companion-mode {
+    background-image: none;
+    background-color: #F8FAFC;
+    padding: 0;
+  }
+
+  .companion-wrapper {
+    margin: 0;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    padding: 16px 18px 24px 18px;
+    min-height: 100vh;
+  }
+
+  /* Compact Mobile Header */
+  .companion-header {
+    padding-bottom: 16px;
+  }
+
+  .companion-tagline {
+    display: none;
+  }
+
+  .companion-wordmark {
+    font-size: 1.25rem;
+  }
+
+  .header-language-wrapper {
+    padding: 5px 8px 5px 6px;
+    gap: 4px;
+  }
+
+  .header-language-select {
+    font-size: 0.78rem;
+  }
+
+  .btn-companion-profile {
+    padding: 6px 10px;
+    font-size: 0.82rem;
+  }
+
+  .profile-avatar-circle {
+    width: 22px;
+    height: 22px;
+  }
+
+  /* Round Red SOS Button on Mobile */
+  .btn-companion-sos-header {
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border-radius: 50%;
+    justify-content: center;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .btn-companion-sos-header svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .sos-text-label {
+    font-size: 0.58rem;
+    font-weight: 800;
+    line-height: 1;
+    margin-top: 1px;
+  }
+
+  /* Mobile Hero: Centered Stack */
+  .companion-hero-section {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 16px 0 24px 0;
+    gap: 16px;
+  }
+
+  .hero-col-robot {
+    width: 100%;
+    margin-bottom: -6px;
+  }
+
+  .robot-3d-companion-img {
+    width: 170px;
+    max-height: 180px;
+  }
+
+  .robot-ambient-glow {
+    width: 180px;
+    height: 180px;
+  }
+
+  .hero-col-center {
+    align-items: center;
+    text-align: center;
+    padding: 0;
+    width: 100%;
+  }
+
+  .companion-hero-greeting {
+    font-size: 2.1rem;
+    margin-bottom: 4px;
+  }
+
+  .companion-hero-sub {
+    font-size: 0.95rem;
+    margin-bottom: 20px;
+  }
+
+  .voice-cta-container {
+    align-items: center;
+    width: 100%;
+  }
+
+  .btn-tap-to-speak-pill {
+    width: 100%;
+    max-width: 320px;
+    justify-content: center;
+    padding: 14px 24px 14px 18px;
+  }
+
+  .hero-col-vision {
+    display: none; /* In reference phone mockup, Vision Assistant is integrated or omitted in main 6-grid */
+  }
+
+  /* Mobile 2-Column Tools Grid (Exact match to reference phone mockup) */
+  .tools-grid-container {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+
+  .tool-action-card {
+    padding: 12px 14px;
+    gap: 10px;
+    border-radius: 14px;
+  }
+
+  .tool-icon-frame {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+  }
+
+  .tool-icon-frame svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .tool-title {
+    font-size: 0.88rem;
+  }
+
+  .tool-subtitle {
+    display: none; /* Matches reference mobile phone card labels where only the bold tool name is prominent */
+  }
+
+  .tool-chevron svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* Mobile Bottom Bar */
+  .companion-footer {
+    flex-direction: row;
+    justify-content: space-around;
+    padding-top: 16px;
+    margin-top: 24px;
+  }
+
+  .footer-left-group {
+    gap: 16px;
+  }
+
+  #footer-mic-status-text {
+    display: none;
+  }
+}
