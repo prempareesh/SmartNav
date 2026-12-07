@@ -1,6 +1,6 @@
 import cv2
 import numpy as np
-from flask import Flask, render_template, send_file
+from flask import Flask, render_template, send_from_directory
 from flask_cors import CORS
 from flask_socketio import SocketIO, emit
 import base64
@@ -109,7 +109,7 @@ def index():
 
 @app.route('/<path:filename>')
 def serve_static(filename):
-    return send_file(filename)
+    return send_from_directory('.', filename)
 
 @socketio.on('analyze_frame')
 def handle_analysis(data):

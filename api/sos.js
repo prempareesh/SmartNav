@@ -229,7 +229,7 @@ module.exports = async function handler(req, res) {
         return res.status(500).json({
             success: false,
             status: 'server_error',
-            error: `Internal server error: ${err.message}`
+            error: 'Internal server error while dispatching SOS.'
         });
     }
 };

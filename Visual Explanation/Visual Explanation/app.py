@@ -18,6 +18,7 @@ from datetime import datetime
 from flask import Flask, render_template, request, jsonify
 from flask_cors import CORS
 from dotenv import load_dotenv
+from PIL import Image
 basedir = os.path.abspath(os.path.dirname(__file__))
 load_dotenv(os.path.join(basedir, '.env'))
 load_dotenv(os.path.join(basedir, '../../.env'))
@@ -96,7 +97,7 @@ def analyze_with_nvidia(image_data_b64, mode, user_query=""):
         print(f"[NVIDIA] Optimization skip: {e}")
     
     payload = {
-        "model": "meta/llama-3.2-11b-vision-instruct", 
+        "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
         "messages": [
             {
                 "role": "user",
@@ -106,6 +107,7 @@ def analyze_with_nvidia(image_data_b64, mode, user_query=""):
                 ],
             }
         ],
+        "chat_template_kwargs": {"enable_thinking": False},
         "max_tokens": 1024,
         "temperature": 0.2,
         "top_p": 0.7
@@ -115,7 +117,7 @@ def analyze_with_nvidia(image_data_b64, mode, user_query=""):
         "https://integrate.api.nvidia.com/v1/chat/completions",
         headers=headers,
         json=payload,
-        timeout=3,
+        timeout=20,
     )
     resp.raise_for_status()
     data = resp.json()
@@ -246,7 +248,7 @@ def analyze_image():
         if result is None and _is_valid_api_key(NVIDIA_API_KEY):
             try:
                 result = analyze_with_nvidia(image_b64, mode, user_query)
-                provider_used = "nvidia-llama-3.2-11b"
+                provider_used = "nvidia/nemotron-3.5-super-vl-120b-a12b"
             except Exception as e:
                 print(f"[NVIDIA API Exception] {e}")
 
