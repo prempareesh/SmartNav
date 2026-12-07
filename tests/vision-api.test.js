@@ -104,4 +104,28 @@ test('Vision API Gateway (/api/vision)', async (t) => {
         assert.ok(Number(blocked.res.headers['retry-after']) >= 1);
         _resetSecurityStateForTests();
     });
+
+    await t.test('8. POST with malformed JSON string returns 400 Invalid JSON body', async () => {
+        _resetSecurityStateForTests();
+        const { req, res } = createReqRes('POST', '{bad-json');
+        await handler(req, res);
+        assert.equal(res.statusCode, 400);
+        assert.equal(res.body.success, false);
+        assert.equal(res.body.error, 'Invalid JSON body.');
+    });
+
+    await t.test('9. Consolidated VisionAid frontend entry points and shared assets are valid', () => {
+        const rootHtml = fs.readFileSync(path.join(__dirname, '../Visual Explanation/index.html'), 'utf8');
+        const subHtml = fs.readFileSync(path.join(__dirname, '../Visual Explanation/Visual Explanation/index.html'), 'utf8');
+        const sharedCss = fs.readFileSync(path.join(__dirname, '../Visual Explanation/vision-aid.css'), 'utf8');
+        const sharedJs = fs.readFileSync(path.join(__dirname, '../Visual Explanation/vision-aid.js'), 'utf8');
+
+        assert.ok(rootHtml.includes('/Visual%20Explanation/vision-aid.css'));
+        assert.ok(rootHtml.includes('/Visual%20Explanation/vision-aid.js'));
+        assert.ok(subHtml.includes('/Visual%20Explanation/vision-aid.css'));
+        assert.ok(subHtml.includes('/Visual%20Explanation/vision-aid.js'));
+        assert.ok(sharedCss.includes('prefers-reduced-motion'));
+        assert.ok(sharedJs.includes("localStorage.getItem('argus_language_preference')"));
+        assert.ok(sharedJs.includes("fetch('/api/vision'"));
+    });
 });

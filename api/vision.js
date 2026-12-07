@@ -6,41 +6,9 @@
  * Protects private API keys from client-side exposure.
  */
 
-const fs = require('fs');
-const path = require('path');
-const { applyCors, getClientIp, checkRateLimit } = require('./_security');
+const { applyCors, getClientIp, checkRateLimit, loadLocalEnv, parseJsonBody } = require('./_security');
 
-// Auto-load fallback .env locally if not in Vercel production environment
-function loadLocalEnv() {
-    if (process.env.NVIDIA_API_KEY) return;
-    const candidates = [
-        path.join(process.cwd(), '.env'),
-        path.join(process.cwd(), 'Visual Explanation', 'Visual Explanation', '.env'),
-        path.join(__dirname, '..', '.env'),
-        path.join(__dirname, '..', 'Visual Explanation', 'Visual Explanation', '.env')
-    ];
-    for (const p of candidates) {
-        if (fs.existsSync(p)) {
-            try {
-                const lines = fs.readFileSync(p, 'utf-8').split('\n');
-                for (const line of lines) {
-                    const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
-                    if (match) {
-                        const key = match[1];
-                        let val = (match[2] || '').trim();
-                        if (val.startsWith('"') && val.endsWith('"')) val = val.slice(1, -1);
-                        if (val.startsWith("'") && val.endsWith("'")) val = val.slice(1, -1);
-                        if (!process.env[key]) process.env[key] = val;
-                    }
-                }
-            } catch (e) {
-                // Ignore fallback read errors
-            }
-        }
-    }
-}
-
-loadLocalEnv();
+loadLocalEnv('NVIDIA_API_KEY');
 
 // Candidate models in priority order (verified active on NVIDIA NIM)
 const VISION_MODELS = [
@@ -100,19 +68,10 @@ module.exports = async function handler(req, res) {
     }
 
     // 3. Parse and Validate Request Payload
-    let body = req.body;
-    if (typeof body === 'string') {
-        try {
-            body = JSON.parse(body);
-        } catch (e) {
-            return res.status(400).json({
-                success: false,
-                error: 'Invalid JSON body.'
-            });
-        }
-    }
+    const parsed = parseJsonBody(req, res, 'Invalid JSON body.');
+    if (!parsed.ok) return;
 
-    const { image, mode = 'scene', customPrompt, language = 'en' } = body || {};
+    const { image, mode = 'scene', customPrompt, language = 'en' } = parsed.body;
 
     if (!image || typeof image !== 'string') {
         return res.status(400).json({

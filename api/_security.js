@@ -1,12 +1,74 @@
 /**
- * Shared Security Helpers for SmartNav / Argus.AI Serverless Functions
+ * Shared Security & Request Helpers for SmartNav / Argus.AI Serverless Functions
  * - Explicit Origin CORS Allowlist (avoids wildcard '*')
  * - Sliding-window per-IP rate limiting
  * - Live SOS duplicate-dispatch cooldown guard
+ * - Local .env fallback loader and JSON body parser
  */
+
+const fs = require('fs');
+const path = require('path');
 
 const rateBuckets = new Map();
 const sosCooldowns = new Map();
+
+/**
+ * Loads environment variables from local .env candidates when not already set.
+ */
+function loadLocalEnv(primaryEnvVar) {
+    if (primaryEnvVar && process.env[primaryEnvVar]) return;
+    const candidates = [
+        path.join(process.cwd(), '.env'),
+        path.join(process.cwd(), 'Visual Explanation', 'Visual Explanation', '.env'),
+        path.join(__dirname, '..', '.env'),
+        path.join(__dirname, '..', 'Visual Explanation', 'Visual Explanation', '.env')
+    ];
+    for (const p of candidates) {
+        if (!fs.existsSync(p)) continue;
+        try {
+            const lines = fs.readFileSync(p, 'utf-8').split('\n');
+            for (const line of lines) {
+                const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
+                if (!match) continue;
+                const key = match[1];
+                let val = (match[2] || '').trim();
+                if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+                    val = val.slice(1, -1);
+                }
+                if (!process.env[key]) process.env[key] = val;
+            }
+        } catch (e) {
+            // Ignore fallback read errors
+        }
+    }
+}
+
+/**
+ * Parses req.body safely whether already parsed or provided as a raw JSON string.
+ * Returns { ok: true, body } or { ok: false } after sending 400 response.
+ */
+function parseJsonBody(req, res, invalidMessage = 'Invalid JSON body.') {
+    let body = req?.body;
+    if (typeof body === 'string') {
+        try {
+            body = JSON.parse(body);
+        } catch (e) {
+            res.status(400).json({
+                success: false,
+                error: invalidMessage
+            });
+            return { ok: false, body: null };
+        }
+    }
+    if (body !== undefined && body !== null && (typeof body !== 'object' || Array.isArray(body))) {
+        res.status(400).json({
+            success: false,
+            error: invalidMessage
+        });
+        return { ok: false, body: null };
+    }
+    return { ok: true, body: body || {} };
+}
 
 const DEFAULT_ORIGIN_PATTERNS = [
     /^https:\/\/smartnav-eight\.vercel\.app$/i,
@@ -110,5 +172,7 @@ module.exports = {
     checkRateLimit,
     checkSosCooldown,
     recordSosDispatch,
+    loadLocalEnv,
+    parseJsonBody,
     _resetSecurityStateForTests
 };

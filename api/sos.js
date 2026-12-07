@@ -10,47 +10,17 @@
  * 5. Rejects hardcoded coordinates; attaches real location link only when provided.
  */
 
-const fs = require('fs');
-const path = require('path');
 const {
     applyCors,
     getClientIp,
     checkRateLimit,
     checkSosCooldown,
-    recordSosDispatch
+    recordSosDispatch,
+    loadLocalEnv,
+    parseJsonBody
 } = require('./_security');
 
-// Auto-load fallback .env locally if not in Vercel production environment
-function loadLocalEnv() {
-    if (process.env.TWILIO_ACCOUNT_SID) return;
-    const candidates = [
-        path.join(process.cwd(), '.env'),
-        path.join(process.cwd(), 'Visual Explanation', 'Visual Explanation', '.env'),
-        path.join(__dirname, '..', '.env'),
-        path.join(__dirname, '..', 'Visual Explanation', 'Visual Explanation', '.env')
-    ];
-    for (const p of candidates) {
-        if (fs.existsSync(p)) {
-            try {
-                const lines = fs.readFileSync(p, 'utf-8').split('\n');
-                for (const line of lines) {
-                    const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
-                    if (match) {
-                        const key = match[1];
-                        let val = (match[2] || '').trim();
-                        if (val.startsWith('"') && val.endsWith('"')) val = val.slice(1, -1);
-                        if (val.startsWith("'") && val.endsWith("'")) val = val.slice(1, -1);
-                        if (!process.env[key]) process.env[key] = val;
-                    }
-                }
-            } catch (e) {
-                // Ignore fallback read errors
-            }
-        }
-    }
-}
-
-loadLocalEnv();
+loadLocalEnv('TWILIO_ACCOUNT_SID');
 
 module.exports = async function handler(req, res) {
     // 1. Validate Trusted Origin CORS
@@ -84,24 +54,15 @@ module.exports = async function handler(req, res) {
     }
 
     // 2. Parse and Validate Request Body
-    let body = req.body;
-    if (typeof body === 'string') {
-        try {
-            body = JSON.parse(body);
-        } catch (e) {
-            return res.status(400).json({
-                success: false,
-                error: 'Invalid JSON payload.'
-            });
-        }
-    }
+    const parsed = parseJsonBody(req, res, 'Invalid JSON payload.');
+    if (!parsed.ok) return;
 
     const {
         contactName = 'Emergency Contact',
         phoneNumber,
         location = null,
         isTestMode = false
-    } = body || {};
+    } = parsed.body;
 
     if (!phoneNumber || typeof phoneNumber !== 'string') {
         return res.status(400).json({

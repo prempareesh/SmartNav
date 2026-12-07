@@ -121,4 +121,13 @@ test('Emergency SOS Gateway (/api/sos)', async (t) => {
             _resetSecurityStateForTests();
         }
     });
+
+    await t.test('8. POST with malformed JSON string returns 400 Invalid JSON payload', async () => {
+        _resetSecurityStateForTests();
+        const { req, res } = createReqRes('POST', '{not-valid-json');
+        await handler(req, res);
+        assert.equal(res.statusCode, 400);
+        assert.equal(res.body.success, false);
+        assert.equal(res.body.error, 'Invalid JSON payload.');
+    });
 });
