@@ -23,15 +23,22 @@ function createReqRes(method = 'GET', body = {}, headers = {}) {
 }
 
 test('Vision API Gateway (/api/vision)', async (t) => {
-    // Load handler
+    // Load handler & security helper
     const handler = require('../api/vision.js');
+    const { _resetSecurityStateForTests } = require('../api/_security.js');
 
-    await t.test('1. OPTIONS returns 200 with CORS headers', async () => {
-        const { req, res } = createReqRes('OPTIONS');
+    await t.test('1. OPTIONS returns 200 with explicit trusted CORS headers and rejects untrusted origin', async () => {
+        _resetSecurityStateForTests();
+        const { req, res } = createReqRes('OPTIONS', {}, { origin: 'https://smartnav-eight.vercel.app' });
         await handler(req, res);
         assert.equal(res.statusCode, 200);
-        assert.equal(res.headers['access-control-allow-origin'], '*');
+        assert.equal(res.headers['access-control-allow-origin'], 'https://smartnav-eight.vercel.app');
         assert.ok(res.headers['access-control-allow-methods'].includes('POST'));
+
+        const bad = createReqRes('OPTIONS', {}, { origin: 'https://evil.example.com' });
+        await handler(bad.req, bad.res);
+        assert.equal(bad.res.statusCode, 403);
+        assert.equal(bad.res.headers['access-control-allow-origin'], undefined);
     });
 
     await t.test('2. GET returns 200 health check status', async () => {
@@ -81,5 +88,20 @@ test('Vision API Gateway (/api/vision)', async (t) => {
         assert.equal(res.body.success, true);
         assert.ok(typeof res.body.description === 'string' && res.body.description.length > 10);
         assert.ok(res.body.model.includes('nemotron'));
+    });
+
+    await t.test('7. Rate limiter returns 429 after exceeding per-IP burst threshold', async () => {
+        _resetSecurityStateForTests();
+        for (let i = 0; i < 25; i++) {
+            const { req, res } = createReqRes('POST', {}, { 'x-forwarded-for': '198.51.100.77' });
+            await handler(req, res);
+            assert.equal(res.statusCode, 400);
+        }
+        const blocked = createReqRes('POST', {}, { 'x-forwarded-for': '198.51.100.77' });
+        await handler(blocked.req, blocked.res);
+        assert.equal(blocked.res.statusCode, 429);
+        assert.equal(blocked.res.body.success, false);
+        assert.ok(Number(blocked.res.headers['retry-after']) >= 1);
+        _resetSecurityStateForTests();
     });
 });

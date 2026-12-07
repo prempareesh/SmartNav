@@ -12,6 +12,13 @@
 
 const fs = require('fs');
 const path = require('path');
+const {
+    applyCors,
+    getClientIp,
+    checkRateLimit,
+    checkSosCooldown,
+    recordSosDispatch
+} = require('./_security');
 
 // Auto-load fallback .env locally if not in Vercel production environment
 function loadLocalEnv() {
@@ -46,10 +53,13 @@ function loadLocalEnv() {
 loadLocalEnv();
 
 module.exports = async function handler(req, res) {
-    // 1. Enable CORS
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    // 1. Validate Trusted Origin CORS
+    if (!applyCors(req, res, 'POST, OPTIONS')) {
+        return res.status(403).json({
+            success: false,
+            error: 'Origin not allowed.'
+        });
+    }
 
     if (req.method === 'OPTIONS') {
         return res.status(200).end();
@@ -59,6 +69,17 @@ module.exports = async function handler(req, res) {
         return res.status(405).json({
             success: false,
             error: 'Method Not Allowed. Use POST.'
+        });
+    }
+
+    // Per-IP rate limit (10 SOS requests / minute)
+    const rate = checkRateLimit(`sos:${getClientIp(req)}`, 10, 60000);
+    if (!rate.allowed) {
+        res.setHeader('Retry-After', String(rate.retryAfterSeconds));
+        return res.status(429).json({
+            success: false,
+            status: 'rate_limited',
+            error: `Too many SOS requests. Please wait ${rate.retryAfterSeconds} seconds.`
         });
     }
 
@@ -148,6 +169,18 @@ module.exports = async function handler(req, res) {
         });
     }
 
+    // Prevent accidental duplicate live WhatsApp dispatches to the same recipient within 60s
+    const cooldown = checkSosCooldown(normalizedPhone, 60000);
+    if (!cooldown.allowed) {
+        res.setHeader('Retry-After', String(cooldown.retryAfterSeconds));
+        return res.status(429).json({
+            success: false,
+            status: 'duplicate_prevented',
+            error: `Emergency SOS was already dispatched to this contact. Please wait ${cooldown.retryAfterSeconds} seconds before resending.`,
+            recipient: normalizedPhone
+        });
+    }
+
     // 6. Build Emergency WhatsApp Message
     const messageBody = `🚨 *EMERGENCY SOS ALERT — Argus.AI* 🚨\n\n` +
         `The user has triggered an emergency alert.\n` +
@@ -186,6 +219,7 @@ module.exports = async function handler(req, res) {
         const data = await twilioRes.json();
 
         if (twilioRes.ok) {
+            recordSosDispatch(normalizedPhone);
             // Note: Twilio returns 'queued' or 'accepted' on successful submission.
             // We report 'accepted_by_provider' honestly; we do NOT falsely claim 'delivered'.
             return res.status(200).json({

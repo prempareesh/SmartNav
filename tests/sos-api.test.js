@@ -17,13 +17,20 @@ function createReqRes(method = 'POST', body = {}, headers = {}) {
 
 test('Emergency SOS Gateway (/api/sos)', async (t) => {
     const handler = require('../api/sos.js');
+    const { _resetSecurityStateForTests, recordSosDispatch } = require('../api/_security.js');
 
-    await t.test('1. OPTIONS returns 200 with CORS headers', async () => {
-        const { req, res } = createReqRes('OPTIONS');
+    await t.test('1. OPTIONS returns 200 with explicit trusted CORS headers and rejects untrusted origin', async () => {
+        _resetSecurityStateForTests();
+        const { req, res } = createReqRes('OPTIONS', {}, { origin: 'https://smartnav-eight.vercel.app' });
         await handler(req, res);
         assert.equal(res.statusCode, 200);
-        assert.equal(res.headers['access-control-allow-origin'], '*');
+        assert.equal(res.headers['access-control-allow-origin'], 'https://smartnav-eight.vercel.app');
         assert.ok(res.headers['access-control-allow-methods'].includes('POST'));
+
+        const bad = createReqRes('OPTIONS', {}, { origin: 'https://untrusted.example.org' });
+        await handler(bad.req, bad.res);
+        assert.equal(bad.res.statusCode, 403);
+        assert.equal(bad.res.headers['access-control-allow-origin'], undefined);
     });
 
     await t.test('2. GET returns 405 Method Not Allowed', async () => {
@@ -84,6 +91,34 @@ test('Emergency SOS Gateway (/api/sos)', async (t) => {
         } finally {
             if (prevSid !== undefined) process.env.TWILIO_ACCOUNT_SID = prevSid;
             if (prevToken !== undefined) process.env.TWILIO_AUTH_TOKEN = prevToken;
+        }
+    });
+
+    await t.test('7. Prevents accidental duplicate live SOS dispatch within cooldown window', async () => {
+        _resetSecurityStateForTests();
+        const prevSid = process.env.TWILIO_ACCOUNT_SID;
+        const prevToken = process.env.TWILIO_AUTH_TOKEN;
+        process.env.TWILIO_ACCOUNT_SID = 'AC_TEST_SID';
+        process.env.TWILIO_AUTH_TOKEN = 'TEST_AUTH_TOKEN';
+
+        try {
+            recordSosDispatch('+919876543210');
+            const { req, res } = createReqRes('POST', {
+                contactName: 'Guardian',
+                phoneNumber: '+91 98765-43210',
+                isTestMode: false
+            });
+            await handler(req, res);
+            assert.equal(res.statusCode, 429);
+            assert.equal(res.body.success, false);
+            assert.equal(res.body.status, 'duplicate_prevented');
+            assert.ok(Number(res.headers['retry-after']) >= 1);
+        } finally {
+            if (prevSid === undefined) delete process.env.TWILIO_ACCOUNT_SID;
+            else process.env.TWILIO_ACCOUNT_SID = prevSid;
+            if (prevToken === undefined) delete process.env.TWILIO_AUTH_TOKEN;
+            else process.env.TWILIO_AUTH_TOKEN = prevToken;
+            _resetSecurityStateForTests();
         }
     });
 });

@@ -8,6 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { applyCors, getClientIp, checkRateLimit } = require('./_security');
 
 // Auto-load fallback .env locally if not in Vercel production environment
 function loadLocalEnv() {
@@ -48,10 +49,13 @@ const VISION_MODELS = [
 ];
 
 module.exports = async function handler(req, res) {
-    // 1. Enable CORS
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    // 1. Validate Trusted Origin CORS
+    if (!applyCors(req, res, 'GET, POST, OPTIONS')) {
+        return res.status(403).json({
+            success: false,
+            error: 'Origin not allowed.'
+        });
+    }
 
     if (req.method === 'OPTIONS') {
         return res.status(200).end();
@@ -73,6 +77,16 @@ module.exports = async function handler(req, res) {
         return res.status(405).json({
             success: false,
             error: 'Method Not Allowed. Use POST.'
+        });
+    }
+
+    // Per-IP rate limit (25 vision requests / minute)
+    const rate = checkRateLimit(`vision:${getClientIp(req)}`, 25, 60000);
+    if (!rate.allowed) {
+        res.setHeader('Retry-After', String(rate.retryAfterSeconds));
+        return res.status(429).json({
+            success: false,
+            error: `Too many vision requests. Please retry in ${rate.retryAfterSeconds} seconds.`
         });
     }
 

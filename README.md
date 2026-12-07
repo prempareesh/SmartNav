@@ -1,10 +1,10 @@
 <div align="center">
 
-  <img src="assets/argus_hero_banner.svg" alt="Argus.AI — AI-Powered Assistive Vision Companion" width="100%" />
+  <img src="assets/argus_hero_banner.svg" alt="SmartNav — Argus.AI Assistive Vision Companion" width="100%" />
 
-  <h1>Argus.AI — AI-Powered Assistive Vision Companion</h1>
+  <h1>SmartNav (Argus.AI) — AI-Powered Assistive Vision Companion</h1>
 
-  <p><strong>An AI-powered, voice-first assistive vision companion designed to help visually impaired people understand their surroundings, access environmental information, and interact more independently.</strong></p>
+  <p><strong>An AI-powered, voice-first assistive vision companion designed to help blind and visually impaired people understand their surroundings, access environmental information, and interact more independently.</strong></p>
 
   <p>
     <a href="https://smartnav-eight.vercel.app"><img src="https://img.shields.io/badge/Live_Deployment-Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Deployment" /></a>
@@ -17,7 +17,7 @@
 </div>
 
 **Live Deployment:** [https://smartnav-eight.vercel.app](https://smartnav-eight.vercel.app)  
-**GitHub Repository:** [https://github.com/prempareesh/Argus_AI](https://github.com/prempareesh/Argus_AI)
+**GitHub Repository:** [https://github.com/prempareesh/SmartNav](https://github.com/prempareesh/SmartNav)
 
 Argus.AI combines browser-based computer vision, WebGL low-light enhancement, a voice-first multilingual interface (English, Telugu, and Hindi), an interactive 3D companion, server-side NVIDIA NIM multimodal vision analysis, and an Emergency SOS WhatsApp dispatcher behind a unified pearl-white companion dashboard.
 
@@ -181,8 +181,8 @@ Assistive-vision-system/
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/prempareesh/Argus_AI.git
-cd Argus_AI
+git clone https://github.com/prempareesh/SmartNav.git
+cd SmartNav
 ```
 
 ### 2. Configure Environment Variables (Do Not Commit `.env`)
@@ -303,6 +303,8 @@ Verified execution results cover:
 ## 15. Security
 
 - **No committed secrets:** `.env` files are excluded via `.gitignore` and verified absent from Git history.
+- **Origin-validated CORS:** `/api/vision` and `/api/sos` enforce an explicit origin allowlist (`smartnav-eight.vercel.app`, `localhost`, `127.0.0.1`, and optional `ALLOWED_ORIGINS` env var) via [`api/_security.js`](api/_security.js) instead of wildcard `*`.
+- **Rate limiting & duplicate SOS guard:** `/api/vision` limits bursts (25 req/min per IP) and `/api/sos` limits requests (10 req/min per IP) plus enforces a 60-second per-recipient cooldown for live WhatsApp SOS dispatches (`429 Too Many Requests`).
 - **Server-side API isolation:** `NVIDIA_API_KEY`, `TWILIO_ACCOUNT_SID`, and `TWILIO_AUTH_TOKEN` are read exclusively in `/api/vision` and `/api/sos`.
 - **Input & payload guards:** `/api/vision` enforces base64 `data:image/` format validation and a 10 MB payload limit; `/api/sos` enforces strict E.164 phone validation; `Camera Check/app.py` uses `send_from_directory` to prevent path traversal.
 - **Sanitized errors:** API error responses avoid returning stack traces or server credentials.
@@ -329,6 +331,6 @@ Verified execution results cover:
 
 ## 18. Contributors and Acknowledgements
 
-- **Author & Owner:** `preampareesh` (`preampareesh@gmail.com`) — [github.com/prempareesh/Argus_AI](https://github.com/prempareesh/Argus_AI)
+- **Author & Owner:** `preampareesh` (`preampareesh@gmail.com`) — [github.com/prempareesh/SmartNav](https://github.com/prempareesh/SmartNav)
 - **Built for:** PromptWars × Narayana Engineering College | Hack2Skill AI Code Submission
 - **Core Libraries & Services:** NVIDIA NIM Vision API, TensorFlow.js (`coco-ssd`), Twilio WhatsApp API, Vercel Serverless Functions, Node.js, Flask/OpenCV.
