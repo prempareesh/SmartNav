@@ -591,7 +591,7 @@
             <div class="response-header">
                 <div class="response-title">
                     <span>AI Perception Result</span>
-                    <span id="ai-engine-tag" class="ai-engine-tag">meta/llama-3.2-11b-vision-instruct</span>
+                    <span id="ai-engine-tag" class="ai-engine-tag">nvidia/nemotron-3.5-super-vl-120b-a12b</span>
                 </div>
                 <button id="speak-btn" class="speak-btn" style="display:none;">🔊 Replay Speech</button>
             </div>
@@ -872,7 +872,7 @@
                 if (response.ok) {
                     const data = await response.json();
                     if (data && data.success && data.description) {
-                        aiEngineTag.innerText = data.model || "meta/llama-3.2-11b-vision-instruct";
+                        aiEngineTag.innerText = data.model || "nvidia/nemotron-3.5-super-vl-120b-a12b";
                         confidenceInfo.innerText = "Grounded Multimodal Response Received";
                         return data.description.trim();
                     }

@@ -41,11 +41,10 @@ function loadLocalEnv() {
 
 loadLocalEnv();
 
-// Candidate models in priority order
+// Candidate models in priority order (verified active on NVIDIA NIM)
 const VISION_MODELS = [
     'nvidia/nemotron-3.5-super-vl-120b-a12b',
-    'google/diffusiongemma-26b-a4b-it',
-    'meta/llama-3.2-11b-vision-instruct'
+    'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning'
 ];
 
 module.exports = async function handler(req, res) {
@@ -159,12 +158,13 @@ module.exports = async function handler(req, res) {
                     ]
                 }
             ],
+            chat_template_kwargs: { enable_thinking: false },
             max_tokens: 1024,
             temperature: 0.15
         };
 
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 28000); // 28 second timeout per attempt
+        const timeout = setTimeout(() => controller.abort(), 15000); // 15 second timeout per attempt
 
         try {
             const response = await fetch(endpoint, {
