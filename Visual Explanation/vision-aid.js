@@ -30,14 +30,91 @@
     let isAnalyzing = false;
     let cocoModel = null;
     let isCocoLoading = false;
+    let autoScanTriggered = false;
 
-    async function initCamera() {
+    const ALLOWED_MODES = new Set(['scene', 'medicine', 'document', 'navigation']);
+
+    function applyUrlTaskParams() {
+        if (typeof window === 'undefined' || !window.location) return { autoScan: false };
+        const params = new URLSearchParams(window.location.search || '');
+        const modeParam = (params.get('mode') || '').toLowerCase().trim();
+        const promptParam = (params.get('prompt') || '').replace(/[<>]/g, '').trim();
+        const autoScan = params.get('autoScan') === '1' || params.get('autoScan') === 'true';
+
+        if (ALLOWED_MODES.has(modeParam)) {
+            currentMode = modeParam;
+            modeBtns.forEach((btn) => {
+                btn.classList.toggle('active', btn.dataset.mode === modeParam);
+            });
+            if (confidenceInfo) {
+                confidenceInfo.innerText = `Mode: ${currentMode.toUpperCase()}`;
+            }
+        }
+
+        if (promptParam && customQuestionInput) {
+            customQuestionInput.value = promptParam.slice(0, 300);
+        }
+
+        return { autoScan };
+    }
+
+    async function triggerScanAnalysis() {
+        if (isAnalyzing) return false;
+
+        isAnalyzing = true;
+        if (scanBtn) {
+            scanBtn.disabled = true;
+            scanBtn.innerHTML = '<span>⚙️ ANALYZING SCENE...</span>';
+        }
+        if (scanner) scanner.style.display = 'block';
+        if (resultText) {
+            resultText.innerText = 'VisionAid AI is analyzing the image with NVIDIA NIM... Please hold.';
+        }
+        const savedLang = localStorage.getItem('argus_language_preference') || 'en';
+        const waitMsg =
+            savedLang === 'te'
+                ? 'చిత్రాన్ని విశ్లేషిస్తున్నాను. దయచేసి వేచి ఉండండి.'
+                : savedLang === 'hi'
+                  ? 'चित्र का विश्लेषण किया जा रहा है। कृपया प्रतीक्षा करें।'
+                  : 'Analyzing image. Please wait.';
+        speak(waitMsg);
+
+        const imageBase64 = getValidatedImageBase64();
+        const customQuestion = (customQuestionInput && customQuestionInput.value ? customQuestionInput.value : '').trim();
+
+        try {
+            const answer = await performMultimodalAnalysis(imageBase64, customQuestion);
+            if (resultText) resultText.innerText = answer;
+            speak(answer);
+            if (speakBtn) speakBtn.style.display = 'inline-flex';
+            return true;
+        } catch (err) {
+            console.error('Analysis exception:', err);
+            const msg = `Unable to complete analysis: ${err.message}. Please check connection and try again.`;
+            if (resultText) resultText.innerText = msg;
+            speak(msg);
+            if (confidenceInfo) confidenceInfo.innerText = 'Analysis failed';
+            return false;
+        } finally {
+            isAnalyzing = false;
+            if (scanBtn) {
+                scanBtn.disabled = false;
+                scanBtn.innerHTML = '<span>⚡ SCAN FOR AI ANALYSIS</span>';
+            }
+            if (scanner) scanner.style.display = 'none';
+        }
+    }
+
+    async function initCamera(shouldAutoScan = false) {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
             if (cameraStatus) cameraStatus.innerText = 'Camera Permission Required';
             if (resultText) {
                 resultText.innerText = "Camera access unavailable in this browser. You can still use 'Upload Image' above to analyze photos.";
             }
-            return;
+            if (shouldAutoScan) {
+                speak('Camera access is unavailable. Please upload an image to analyze.');
+            }
+            return false;
         }
         try {
             if (activeStream) {
@@ -63,9 +140,43 @@
                 cameraStatus.innerText = 'Webcam Active';
             } catch (e) {
                 cameraStatus.innerText = 'Camera Permission Required';
-                resultText.innerText = "Camera permission not granted. You can still use 'Upload Image' above to analyze photos.";
+                const savedLang = localStorage.getItem('argus_language_preference') || 'en';
+                const deniedMsg =
+                    savedLang === 'te'
+                        ? 'కెమెరా అనుమతి నిరాకరించబడింది. దయచేసి కెమెరాకు అనుమతి ఇవ్వండి లేదా ఫోటోను అప్‌లోడ్ చేయండి.'
+                        : savedLang === 'hi'
+                          ? 'कैमरा अनुमति अस्वीकार कर दी गई है। कृपया कैमरा अनुमति दें या विश्लेषण के लिए फ़ोटो अपलोड करें।'
+                          : "Camera permission not granted. You can still use 'Upload Image' above to analyze photos.";
+                resultText.innerText = deniedMsg;
+                if (shouldAutoScan) {
+                    speak(deniedMsg);
+                }
+                return false;
             }
         }
+
+        if (shouldAutoScan && !autoScanTriggered) {
+            autoScanTriggered = true;
+            await new Promise((resolve) => {
+                if (video.readyState >= 2 && video.videoWidth > 0) {
+                    resolve();
+                    return;
+                }
+                const timer = setTimeout(resolve, 1200);
+                if (typeof video.addEventListener === 'function') {
+                    video.addEventListener(
+                        'loadeddata',
+                        () => {
+                            clearTimeout(timer);
+                            resolve();
+                        },
+                        { once: true }
+                    );
+                }
+            });
+            await triggerScanAnalysis();
+        }
+        return true;
     }
 
     function stopCamera() {
@@ -275,43 +386,8 @@
     }
 
     if (scanBtn) {
-        scanBtn.addEventListener('click', async () => {
-            if (isAnalyzing) return;
-
-            isAnalyzing = true;
-            scanBtn.disabled = true;
-            scanBtn.innerHTML = '<span>⚙️ ANALYZING SCENE...</span>';
-            scanner.style.display = 'block';
-            resultText.innerText = 'VisionAid AI is analyzing the image with NVIDIA NIM... Please hold.';
-            const savedLang = localStorage.getItem('argus_language_preference') || 'en';
-            const waitMsg =
-                savedLang === 'te'
-                    ? 'చిత్రాన్ని విశ్లేషిస్తున్నాను. దయచేసి వేచి ఉండండి.'
-                    : savedLang === 'hi'
-                      ? 'चित्र का विश्लेषण किया जा रहा है। कृपया प्रतीक्षा करें।'
-                      : 'Analyzing image. Please wait.';
-            speak(waitMsg);
-
-            const imageBase64 = getValidatedImageBase64();
-            const customQuestion = (customQuestionInput.value || '').trim();
-
-            try {
-                const answer = await performMultimodalAnalysis(imageBase64, customQuestion);
-                resultText.innerText = answer;
-                speak(answer);
-                speakBtn.style.display = 'inline-flex';
-            } catch (err) {
-                console.error('Analysis exception:', err);
-                const msg = `Unable to complete analysis: ${err.message}. Please check connection and try again.`;
-                resultText.innerText = msg;
-                speak(msg);
-                confidenceInfo.innerText = 'Analysis failed';
-            } finally {
-                isAnalyzing = false;
-                scanBtn.disabled = false;
-                scanBtn.innerHTML = '<span>⚡ SCAN FOR AI ANALYSIS</span>';
-                scanner.style.display = 'none';
-            }
+        scanBtn.addEventListener('click', () => {
+            triggerScanAnalysis();
         });
     }
 
@@ -320,14 +396,35 @@
     }
 
     window.addEventListener('load', () => {
-        initCamera();
+        const { autoScan } = applyUrlTaskParams();
+        initCamera(autoScan);
     });
 
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
             if (currentSource === 'camera') stopCamera();
         } else {
-            if (currentSource === 'camera') initCamera();
+            if (currentSource === 'camera') initCamera(false);
         }
     });
+
+    if (typeof window !== 'undefined') {
+        window.VisionAidApp = {
+            applyUrlTaskParams,
+            initCamera,
+            stopCamera,
+            triggerScanAnalysis,
+            getCurrentMode: () => currentMode
+        };
+    }
+
+    if (typeof module !== 'undefined' && module.exports) {
+        module.exports = {
+            applyUrlTaskParams,
+            initCamera,
+            stopCamera,
+            triggerScanAnalysis,
+            getCurrentMode: () => currentMode
+        };
+    }
 })();

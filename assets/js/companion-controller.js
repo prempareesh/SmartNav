@@ -25,6 +25,10 @@
       this.isListeningWakeWord = false;
       this.isListeningCommand = false;
       this._isStartingListening = false;
+      this.isProcessingIntent = false;
+      this._isNavigating = false;
+      this.INTENT_CONFIDENCE_THRESHOLD = 0.55;
+      this.INTENT_ENDPOINT = '/api/voice-intent';
       this.currentState = 'idle'; // idle | listening-wake | listening | processing | speaking | error
 
       // Active Language (en, te, hi)
@@ -610,8 +614,22 @@
 
       if (isFinal) {
         this.isListeningCommand = false;
-        this.setRobotState('processing', 'Understanding request...');
-        this.processVoiceCommand(transcript);
+        const processingLabel = this.currentLanguage === 'te' ? 'మీ అభ్యర్థనను అర్థం చేసుకుంటున్నాను...' :
+          this.currentLanguage === 'hi' ? 'आपका अनुरोध समझ रहा हूँ...' :
+          'Understanding request...';
+        this.setRobotState('processing', processingLabel);
+
+        const normalized = this._normalizeCommand(transcript);
+        const exactCanonical = this._isExplicitModuleCommand(normalized, transcript)
+          ? this._resolveCanonicalRoute(normalized, transcript)
+          : null;
+        const hasWindowFetch = typeof window !== 'undefined' && typeof window.fetch === 'function';
+
+        if (!exactCanonical && hasWindowFetch) {
+          this.processNaturalVoiceCommand(transcript);
+        } else {
+          this.processVoiceCommand(transcript);
+        }
       }
     }
 
@@ -665,7 +683,7 @@
      * Manual Tap to Speak handler
      */
     handleTapToSpeak() {
-      if (this.isModalActive()) return;
+      if (this.isModalActive() || this.isProcessingIntent) return;
 
       if (!this.speechService || !this.speechService.isSupported()) {
         this.setRobotState('error', 'Speech not supported in browser');
@@ -807,6 +825,232 @@
       }
     }
 
+    /**
+     * Checks if a spoken transcript is an explicit direct module command
+     * (e.g. "Open Queue Detector", "Turn on Night Vision") rather than a
+     * natural conversational question that should go through Gemini intent parsing.
+     */
+    _isExplicitModuleCommand(normalizedText, rawTranscript = '') {
+      const candidate = (normalizedText || rawTranscript || '').toLowerCase().trim();
+      if (!candidate) return false;
+      const explicitRe = /^(?:(?:open|start|launch|turn\s+on|enable|activate)\s+)?(?:path\s*guide(?:\s+pro)?|object\s+detection(?:\s+pro)?|vision\s*aid(?:\s+ai)?|visual\s+explanation|queue\s+detector|queue\s+detection|optima(?:\s+vision)?|camera\s+check|night\s+vision|emergency\s+sos|profile(?:\s+settings|\s+setup)?)$|^(?:పాత్గైడ్(?:\s+ప్రో)?|ఆబ్జెక్ట్\s+డిటెక్షన్|విజన్\s*ఎయిడ్|క్యూ\s+డిటెక్టర్|ఆప్టిమా\s+విజన్|నైట్\s+విజన్|ఎమర్జెన్సీ\s+ఎస్ఓఎస్|ప్రొఫైల్)(?:\s+(?:తెరువు|ఓపెన్\s+చేయి|ప్రారంభించు|ఆన్\s+చేయి))?$|^(?:पाथगाइड(?:\s+प्रो)?|ऑब्जेक्ट\s+डिटेक्शन|विज़न\s*एड|कतार\s+डिटेक्टर|क्यू\s+डिटेक्टर|ऑप्टिमा\s+विज़न|नाइट\s+विज़न|इमरजेंसी\s+एसओएस|प्रोफ़ाइल)(?:\s+(?:खोलो|खोलें|शुरू\s+करो|चालू\s+करो))?$/i;
+      return explicitRe.test(candidate);
+    }
+
+    _resolveCanonicalRoute(normalizedText, rawTranscript = '') {
+      if (!normalizedText && !rawTranscript) return null;
+      const norm = (normalizedText || '').toLowerCase().trim();
+      const raw = (rawTranscript || '').toLowerCase().trim();
+      for (const route of this.routes) {
+        if (route.regex.test(norm) || (raw && route.regex.test(raw))) {
+          return route;
+        }
+      }
+      return null;
+    }
+
+    _buildTargetUrlForIntent(route, intent, rawTranscript = '') {
+      if (!route || !route.url) return null;
+      if (intent && intent.module === 'vision_aid') {
+        const params = new URLSearchParams();
+        if (intent.task === 'identify_medicine') {
+          params.set('mode', 'medicine');
+          params.set('autoScan', '1');
+        } else if (intent.task === 'read_text') {
+          params.set('mode', 'document');
+          params.set('autoScan', '1');
+        } else if (intent.task === 'describe_scene') {
+          params.set('mode', 'scene');
+          params.set('autoScan', '1');
+        } else if (intent.task === 'ask_question') {
+          params.set('mode', 'scene');
+          params.set('autoScan', '1');
+          const safePrompt = String(rawTranscript || '')
+            .replace(/[<>]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 300);
+          if (safePrompt) {
+            params.set('prompt', safePrompt);
+          }
+        }
+        const qs = params.toString();
+        return qs ? `${route.url}?${qs}` : route.url;
+      }
+      return route.url;
+    }
+
+    _validateClientIntent(intent) {
+      if (!intent || typeof intent !== 'object') return null;
+      const ALLOWED_ACTIONS = new Set([
+        'open_module', 'ask_vision', 'general_help',
+        'clarify', 'unknown', 'cancel', 'open_profile', 'trigger_sos'
+      ]);
+      const MODULE_TO_ROUTE = {
+        pathguide: 'pathguide',
+        object_detection: 'object-detection',
+        vision_aid: 'visionaid',
+        queue_detector: 'queue-detector',
+        optima_vision: 'optima-vision',
+        night_vision: 'night-vision'
+      };
+      if (!ALLOWED_ACTIONS.has(intent.action)) return null;
+      const confidence = Number(intent.confidence);
+      if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) return null;
+
+      if (intent.action === 'open_module' || intent.action === 'ask_vision') {
+        const routeId = MODULE_TO_ROUTE[intent.module];
+        if (!routeId) return null;
+        return { ...intent, routeId, confidence };
+      }
+      return { ...intent, routeId: null, confidence };
+    }
+
+    /**
+     * Async Gemini-backed natural language intent handler with strict validation
+     * and automatic fallback to local keyword/regex intent matching.
+     */
+    async processNaturalVoiceCommand(rawTranscript) {
+      const cleaned = this._normalizeCommand(rawTranscript);
+      if (!cleaned && (!rawTranscript || !rawTranscript.trim())) {
+        this._returnToStandby();
+        return null;
+      }
+      if (this.isProcessingIntent) return null;
+
+      const fetchFn = (typeof window !== 'undefined' && typeof window.fetch === 'function')
+        ? window.fetch.bind(window)
+        : (typeof fetch === 'function' ? fetch : null);
+
+      if (!fetchFn) {
+        this.processVoiceCommand(rawTranscript);
+        return null;
+      }
+
+      this.isProcessingIntent = true;
+      let timer = null;
+      try {
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        if (controller) {
+          timer = setTimeout(() => controller.abort(), 9000);
+        }
+
+        const resp = await fetchFn(this.INTENT_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            transcript: String(rawTranscript || '').trim().slice(0, 500),
+            language: this.currentLanguage || 'en',
+            userName: this.getUserDisplayName()
+          }),
+          signal: controller ? controller.signal : undefined
+        });
+
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+
+        if (!resp || !resp.ok) {
+          this.isProcessingIntent = false;
+          this.processVoiceCommand(rawTranscript);
+          return null;
+        }
+
+        const data = await resp.json();
+        const validIntent = data && data.success ? this._validateClientIntent(data.intent) : null;
+        if (!validIntent) {
+          this.isProcessingIntent = false;
+          this.processVoiceCommand(rawTranscript);
+          return null;
+        }
+
+        const speakAndStandby = (msg, state = 'speaking', label = 'Argus is responding...') => {
+          this.setRobotState(state, label);
+          this.setTranscript(msg);
+          if (this.speechService) {
+            this.speechService.speak(msg, () => {
+              setTimeout(() => this._returnToStandby(), 800);
+            });
+          } else {
+            setTimeout(() => this._returnToStandby(), 1200);
+          }
+        };
+
+        if (validIntent.action === 'cancel') {
+          const cancelMsg = validIntent.response || 'Cancelled.';
+          speakAndStandby(cancelMsg, 'idle', 'Ready');
+          return validIntent;
+        }
+
+        if (validIntent.action === 'general_help' || validIntent.action === 'clarify' || validIntent.action === 'unknown' || validIntent.confidence < this.INTENT_CONFIDENCE_THRESHOLD) {
+          speakAndStandby(validIntent.response, 'speaking', 'Clarifying request...');
+          return validIntent;
+        }
+
+        if (validIntent.action === 'open_profile') {
+          const profileRoute = this.routes.find((r) => r.id === 'profile-setup');
+          if (profileRoute) {
+            this._speakAndExecuteRoute(profileRoute, validIntent.response || this._getSpokenConfirm(profileRoute));
+          }
+          return validIntent;
+        }
+
+        if (validIntent.action === 'trigger_sos') {
+          if (validIntent.confidence < 0.75) {
+            speakAndStandby(validIntent.response, 'speaking', 'Clarifying request...');
+            return validIntent;
+          }
+          const sosRoute = this.routes.find((r) => r.id === 'emergency-sos');
+          if (sosRoute) {
+            // Safety: Only opens 5-second user-confirmation modal, never auto-dispatches
+            this._speakAndExecuteRoute(sosRoute, this._getSpokenConfirm(sosRoute));
+          }
+          return validIntent;
+        }
+
+        const targetRoute = this.routes.find((r) => r.id === validIntent.routeId);
+        if (!targetRoute) {
+          this.isProcessingIntent = false;
+          this.processVoiceCommand(rawTranscript);
+          return null;
+        }
+
+        const targetUrl = this._buildTargetUrlForIntent(targetRoute, validIntent, rawTranscript);
+        const spokenMsg = validIntent.response || this._getSpokenConfirm(targetRoute);
+        this.setRobotState('speaking', `Opening ${targetRoute.name}...`);
+        this.setTranscript(`✓ ${targetRoute.name}: "${spokenMsg}"`);
+        this._speakAndExecuteRoute(targetRoute, spokenMsg, targetUrl);
+        return validIntent;
+      } catch (err) {
+        if (timer) clearTimeout(timer);
+        this.isProcessingIntent = false;
+        this.processVoiceCommand(rawTranscript);
+        return null;
+      } finally {
+        this.isProcessingIntent = false;
+      }
+    }
+
+    _speakAndExecuteRoute(route, spokenText, overrideUrl = null) {
+      let hasExecuted = false;
+      const doNavigate = () => {
+        if (hasExecuted) return;
+        hasExecuted = true;
+        this._executeRoute(route, overrideUrl);
+      };
+
+      if (this.speechService) {
+        const fallbackTimer = setTimeout(doNavigate, 3000);
+        this.speechService.speak(spokenText, () => {
+          clearTimeout(fallbackTimer);
+          doNavigate();
+        });
+      } else {
+        doNavigate();
+      }
+    }
+
     _resolveCommand(normalizedText, rawTranscript = '') {
       if (!normalizedText && !rawTranscript) return null;
 
@@ -815,11 +1059,8 @@
       const combined = `${norm} ${raw}`.trim();
 
       // Tier 1: Canonical Regex Match across registered routes
-      for (const route of this.routes) {
-        if (route.regex.test(norm) || (raw && route.regex.test(raw))) {
-          return route;
-        }
-      }
+      const exact = this._resolveCanonicalRoute(norm, raw);
+      if (exact) return exact;
 
       // Tier 2: Natural-Language Intent Mapping
       const findRoute = (id) => this.routes.find(r => r.id === id);
@@ -927,15 +1168,18 @@
       return null;
     }
 
-    _executeRoute(route) {
+    _executeRoute(route, overrideUrl = null) {
       try {
         if (typeof route.action === 'function') {
           route.action();
           this.setRobotState('idle', 'Ready');
-        } else if (route.url) {
-          window.location.href = route.url;
+        } else if (overrideUrl || route.url) {
+          if (this._isNavigating) return;
+          this._isNavigating = true;
+          window.location.href = overrideUrl || route.url;
         }
       } catch (err) {
+        this._isNavigating = false;
         console.error('[ArgusCompanion] Navigation error:', err);
         this.setRobotState('error', 'Navigation failed');
         this.setTranscript(`Unable to open ${route.name}. Please tap the feature card directly.`);

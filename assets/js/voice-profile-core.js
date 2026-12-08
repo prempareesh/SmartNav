@@ -1270,10 +1270,40 @@
         this.recognition.continuous = false; // We want single-utterance turn taking
         this.recognition.interimResults = true;
         this.recognition.lang = this.lang;
-        this.recognition.maxAlternatives = 1;
+        this.recognition.maxAlternatives = 3;
       } catch (e) {
         console.warn('[ArgusSpeech] Failed to initialize SpeechRecognition:', e);
       }
+    }
+
+    /**
+     * Selects the best non-empty transcript across SpeechRecognitionResult alternatives.
+     * Prefers higher numeric confidence when available, breaking ties toward index 0,
+     * and never concatenates multiple alternatives together.
+     */
+    _selectBestAlternative(resultList) {
+      if (!resultList || typeof resultList.length !== 'number' || resultList.length === 0) {
+        return '';
+      }
+      const maxCheck = Math.min(resultList.length, 3);
+      let bestTranscript = '';
+      let bestConfidence = -Infinity;
+
+      for (let idx = 0; idx < maxCheck; idx++) {
+        const alt = resultList[idx];
+        const text = alt && typeof alt.transcript === 'string' ? alt.transcript.trim() : '';
+        if (!text) continue;
+
+        const hasValidConfidence =
+          typeof alt.confidence === 'number' && !Number.isNaN(alt.confidence) && alt.confidence >= 0;
+        const score = hasValidConfidence ? alt.confidence : -1;
+
+        if (!bestTranscript || score > bestConfidence) {
+          bestTranscript = text;
+          bestConfidence = score;
+        }
+      }
+      return bestTranscript;
     }
 
     speak(text, onEnd) {
@@ -1545,8 +1575,9 @@
         this._clearSilenceTimer();
       }
 
-      // Set continuous mode for wake word listening
+      // Ensure active BCP-47 language and continuous mode are synced before starting
       try {
+        this.recognition.lang = this.lang;
         this.recognition.continuous = isWakeWord;
       } catch (e) {}
 
@@ -1564,10 +1595,12 @@
         let finalTranscript = '';
 
         for (let i = event.resultIndex; i < event.results.length; ++i) {
+          const bestAlt = this._selectBestAlternative(event.results[i]);
+          if (!bestAlt) continue;
           if (event.results[i].isFinal) {
-            finalTranscript += event.results[i][0].transcript;
+            finalTranscript = finalTranscript ? `${finalTranscript} ${bestAlt}` : bestAlt;
           } else {
-            interimTranscript += event.results[i][0].transcript;
+            interimTranscript = interimTranscript ? `${interimTranscript} ${bestAlt}` : bestAlt;
           }
         }
 
@@ -1585,6 +1618,12 @@
         }
       };
 
+      this.recognition.onnomatch = () => {
+        if (!isWakeWord) {
+          this._broadcastError('Could not recognize that clearly. Please tap to try again.');
+        }
+      };
+
       this.recognition.onerror = (event) => {
         if (!isWakeWord) {
           this._clearSilenceTimer();
@@ -1593,8 +1632,14 @@
         this.isListening = false;
         this._broadcastListening(false);
 
-        if (event.error === 'not-allowed' || event.error === 'permission-denied') {
+        if (event.error === 'not-allowed' || event.error === 'permission-denied' || event.error === 'service-not-allowed') {
           this._broadcastError('Microphone permission was denied. Please allow microphone access in your browser settings.');
+        } else if (event.error === 'language-not-supported') {
+          this._broadcastError(`Speech recognition for ${this.lang} is not supported in this browser. You can switch language or tap any feature below.`);
+        } else if (event.error === 'audio-capture') {
+          this._broadcastError('No microphone detected or microphone is busy. Please check your audio input device.');
+        } else if (event.error === 'network') {
+          this._broadcastError('Speech recognition network error. Please check your internet connection and tap to retry.');
         } else if (event.error === 'no-speech') {
           // In wake-word mode, silence is normal and expected; do not trigger error notice
           if (!isWakeWord) {
