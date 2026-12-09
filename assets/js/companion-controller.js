@@ -1273,26 +1273,7 @@
       if (matched) {
         this.setRobotState('speaking', `Launching ${matched.name}...`);
         this.setTranscript(`✓ Command recognized: "${matched.name}"`);
-
-        // Spoken confirmation before navigation
-        let hasExecuted = false;
-        const doNavigate = () => {
-          if (hasExecuted) return;
-          hasExecuted = true;
-          this._executeRoute(matched);
-        };
-
-        const spokenText = this._getSpokenConfirm(matched);
-        if (this.speechService) {
-          // Safety timeout in case TTS onend does not fire in 3 seconds
-          const fallbackTimer = setTimeout(doNavigate, 3000);
-          this.speechService.speak(spokenText, () => {
-            clearTimeout(fallbackTimer);
-            doNavigate();
-          });
-        } else {
-          doNavigate();
-        }
+        this._speakAndExecuteRoute(matched, this._getSpokenConfirm(matched));
       } else {
         // Check for ambiguous query to ask a helpful clarifying question
         const isAmbiguous = /\b(help|assist|what can you do|how to use|options)\b/i.test(normalized) ||
@@ -1992,6 +1973,15 @@
         hasExecuted = true;
         this._executeRoute(route, overrideUrl);
       };
+
+      // Emergency SOS triggers immediate webhook dispatch without delaying for or colliding with legacy countdown TTS
+      if (route && route.id === 'emergency-sos') {
+        doNavigate();
+        if (typeof root.triggerEmergencySOS !== 'function' && this.speechService) {
+          this.speechService.speak(spokenText);
+        }
+        return;
+      }
 
       if (this.speechService) {
         const fallbackTimer = setTimeout(doNavigate, 3000);

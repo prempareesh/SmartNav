@@ -465,6 +465,17 @@ describe('6. Voice-Command Integration & Companion Controller (Phase D)', () => 
       match.action();
       assert.equal(emergencyTriggered, true, 'Emergency action must call triggerEmergencySOS');
     }
+
+    // Immediate voice dispatch without waiting for TTS completion or overwriting live SOS audio
+    let legacySpeechCalled = false;
+    controller.speechService = {
+      speak: () => { legacySpeechCalled = true; },
+      stopListening: () => {}
+    };
+    emergencyTriggered = false;
+    controller.processVoiceCommand('Emergency SOS');
+    assert.equal(emergencyTriggered, true, 'Voice SOS must dispatch immediately at t=0 without waiting 3s for TTS');
+    assert.equal(legacySpeechCalled, false, 'Must let triggerEmergencySOS speak live status instead of stale 5s-cancel prompt');
   });
 
   test('resolves Profile Setup commands and opens profile modal safely', () => {

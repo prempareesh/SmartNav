@@ -1,16 +1,140 @@
 /**
- * Emergency SOS Modal Controller for SmartNav / Argus.AI
- * Preserves global handlers for inline onclick attributes and voice triggers.
+ * Emergency SOS Modal & n8n Escalation Webhook Controller for SmartNav / Argus.AI
+ * Sends emergency dispatches immediately to the n8n escalation webhook with E.164 normalization,
+ * live high-accuracy GPS (with last-known location fallback), 10s request timeout,
+ * 2s/4s/8s exponential retry backoff, Retry SOS button recovery, and 60s duplicate suppression.
  */
 (function (root) {
     'use strict';
 
+    const N8N_SOS_WEBHOOK_URL = 'https://preampareesh.app.n8n.cloud/webhook/trigger-sos';
+    const SOS_REQUEST_TIMEOUT_MS = 10000;
+    const SOS_RETRY_BACKOFF_MS = [2000, 4000, 8000];
+    const SOS_COOLDOWN_MS = 60000;
+    const LAST_KNOWN_LOCATION_KEY = 'argus_last_known_location';
+    const LAST_SOS_SENT_KEY = 'argus_sos_last_sent_at';
+
     let sosCountdownTimer = null;
     let sosCountdownRemaining = 5;
     let isSOSDispatching = false;
+    let lastSuccessfulSOSTimestamp = 0;
+    let shakeTimestamps = [];
+    let lastShakePeakAt = 0;
+    let isShakeListenerBound = false;
 
     function getEl(id) {
         return typeof document !== 'undefined' ? document.getElementById(id) : null;
+    }
+
+    function sleep(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    function safeStorageGet(key) {
+        try {
+            return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function safeStorageSet(key, value) {
+        try {
+            if (typeof localStorage !== 'undefined') {
+                localStorage.setItem(key, String(value));
+            }
+        } catch (e) {}
+    }
+
+    /**
+     * Normalizes phone inputs into strict E.164 format (+countrycode + digits only).
+     * Example: "63049 82511" -> "+916304982511"
+     */
+    function normalizePhoneE164(rawPhone, defaultCountryCode = '+91') {
+        if (typeof rawPhone !== 'string' && typeof rawPhone !== 'number') return '';
+        const cleaned = String(rawPhone).trim();
+        if (!cleaned) return '';
+
+        const hasLeadingPlus = cleaned.startsWith('+');
+        let digits = cleaned.replace(/\D/g, '');
+        if (!digits) return '';
+
+        if (hasLeadingPlus) {
+            return /^\+[1-9]\d{7,14}$/.test(`+${digits}`) ? `+${digits}` : '';
+        }
+
+        if (digits.startsWith('00') && digits.length > 10) {
+            digits = digits.slice(2);
+            return /^\+[1-9]\d{7,14}$/.test(`+${digits}`) ? `+${digits}` : '';
+        }
+
+        // Domestic trunk 0 prefix + 10 digits (e.g. 06304982511 -> +916304982511)
+        if (digits.length === 11 && digits.startsWith('0')) {
+            digits = digits.slice(1);
+        }
+
+        // Standard 10-digit national number -> default +91 country code
+        if (digits.length === 10) {
+            const cc = String(defaultCountryCode || '+91').replace(/\D/g, '') || '91';
+            return `+${cc}${digits}`;
+        }
+
+        const candidate = `+${digits}`;
+        return /^\+[1-9]\d{7,14}$/.test(candidate) ? candidate : '';
+    }
+
+    function saveLastKnownLocation(lat, lng, accuracy = null) {
+        const latNum = Number(lat);
+        const lngNum = Number(lng);
+        if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return false;
+        safeStorageSet(LAST_KNOWN_LOCATION_KEY, JSON.stringify({
+            latitude: latNum,
+            longitude: lngNum,
+            accuracy: Number.isFinite(Number(accuracy)) ? Number(accuracy) : null,
+            timestamp: Date.now()
+        }));
+        return true;
+    }
+
+    function getLastKnownLocation() {
+        try {
+            const raw = safeStorageGet(LAST_KNOWN_LOCATION_KEY);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (parsed && Number.isFinite(Number(parsed.latitude)) && Number.isFinite(Number(parsed.longitude))) {
+                return {
+                    latitude: Number(parsed.latitude),
+                    longitude: Number(parsed.longitude),
+                    accuracy: parsed.accuracy != null ? Number(parsed.accuracy) : null,
+                    timestamp: parsed.timestamp || null
+                };
+            }
+            return null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function formatLocationString(lat, lng) {
+        const hasValidPair =
+            lat !== null && lat !== undefined && String(lat).trim() !== '' &&
+            lng !== null && lng !== undefined && String(lng).trim() !== '' &&
+            Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
+
+        if (hasValidPair) {
+            const latNum = Number(lat);
+            const lngNum = Number(lng);
+            saveLastKnownLocation(latNum, lngNum);
+            return `${latNum},${lngNum}`;
+        }
+
+        const cached = getLastKnownLocation();
+        if (cached) {
+            return `${cached.latitude},${cached.longitude}`;
+        }
+
+        // Non-empty coordinate safeguard so payload.location is never empty
+        return '0,0';
     }
 
     function renderSOSBadge(badge, toneClass, title, message, detail) {
@@ -47,18 +171,101 @@
         } catch (e) {}
     }
 
-    function getSavedEmergencyContact() {
+    function getSavedUserProfile() {
         try {
-            const raw = localStorage.getItem('argus_emergency_contact');
+            const raw = safeStorageGet('argus_user_profile');
             if (!raw) return null;
             const parsed = JSON.parse(raw);
-            if (parsed && parsed.phone && parsed.phone.startsWith('+')) {
-                return parsed;
-            }
-            return null;
+            return parsed && typeof parsed === 'object' ? parsed : null;
         } catch (e) {
             return null;
         }
+    }
+
+    function getSavedEmergencyContact() {
+        let legacyContact = null;
+        try {
+            const raw = safeStorageGet('argus_emergency_contact');
+            if (raw) {
+                legacyContact = JSON.parse(raw);
+            }
+        } catch (e) {}
+
+        const profile = getSavedUserProfile();
+        const profileContacts = (profile && Array.isArray(profile.emergencyContacts)) ? profile.emergencyContacts : [];
+
+        const rawPhone1 = (legacyContact && legacyContact.phone) || (profileContacts[0] && profileContacts[0].phone) || '';
+        const normPhone1 = normalizePhoneE164(rawPhone1);
+        if (!normPhone1) return null;
+
+        const rawPhone2 =
+            (legacyContact && (legacyContact.phone2 || legacyContact.contact2)) ||
+            (profileContacts[1] && profileContacts[1].phone) ||
+            '';
+        const normPhone2 = normalizePhoneE164(rawPhone2);
+
+        return {
+            name: (legacyContact && legacyContact.name) || (profileContacts[0] && profileContacts[0].name) || 'Emergency Contact 1',
+            phone: normPhone1,
+            phone2: normPhone2,
+            relation: (legacyContact && legacyContact.relation) || (profileContacts[0] && profileContacts[0].relation) || 'Emergency Contact',
+            isTestMode: legacyContact ? (legacyContact.isTestMode !== false) : true
+        };
+    }
+
+    function getSOSEscalationContext() {
+        const profile = getSavedUserProfile();
+        const profileContacts = (profile && Array.isArray(profile.emergencyContacts)) ? profile.emergencyContacts : [];
+        let legacyContact = null;
+        try {
+            const raw = safeStorageGet('argus_emergency_contact');
+            if (raw) legacyContact = JSON.parse(raw);
+        } catch (e) {}
+
+        const userName = (profile && typeof profile.displayName === 'string' && profile.displayName.trim())
+            ? profile.displayName.trim()
+            : 'Argus User';
+
+        const contact1 = normalizePhoneE164(
+            (profileContacts[0] && profileContacts[0].phone) ||
+            (legacyContact && legacyContact.phone) ||
+            ''
+        );
+
+        const contact2 = normalizePhoneE164(
+            (profileContacts[1] && profileContacts[1].phone) ||
+            (legacyContact && (legacyContact.phone2 || legacyContact.contact2)) ||
+            ''
+        );
+
+        const displayContactName =
+            (profileContacts[0] && profileContacts[0].name) ||
+            (legacyContact && legacyContact.name) ||
+            'Emergency Contact';
+
+        return {
+            user_name: userName,
+            contact_1: contact1,
+            contact_2: contact2,
+            contactName: displayContactName
+        };
+    }
+
+    function getSOSCooldownRemainingMs(nowMs = Date.now()) {
+        const storedTs = Number(safeStorageGet(LAST_SOS_SENT_KEY)) || 0;
+        const lastSent = Math.max(lastSuccessfulSOSTimestamp, storedTs);
+        if (!lastSent || lastSent > nowMs) return 0;
+        const elapsed = nowMs - lastSent;
+        return elapsed < SOS_COOLDOWN_MS ? (SOS_COOLDOWN_MS - elapsed) : 0;
+    }
+
+    function isSOSInCooldown() {
+        return getSOSCooldownRemainingMs() > 0;
+    }
+
+    function recordSuccessfulSOS(nowMs = Date.now()) {
+        lastSuccessfulSOSTimestamp = nowMs;
+        safeStorageSet(LAST_SOS_SENT_KEY, String(nowMs));
     }
 
     function cancelSOS(shouldSpeak = true) {
@@ -98,19 +305,23 @@
 
         const nameInput = getEl('sos-input-name');
         const phoneInput = getEl('sos-input-phone');
+        const phone2Input = getEl('sos-input-phone-2');
         const relationInput = getEl('sos-input-relation');
         const testToggle = getEl('sos-input-test-mode');
 
         if (contact && isEditing) {
             if (nameInput) nameInput.value = contact.name || '';
             if (phoneInput) phoneInput.value = contact.phone || '';
+            if (phone2Input) phone2Input.value = contact.phone2 || '';
             if (relationInput) relationInput.value = contact.relation || '';
             if (testToggle) testToggle.checked = (contact.isTestMode !== false);
         } else if (!contact) {
             if (nameInput) nameInput.value = '';
             if (phoneInput) phoneInput.value = '';
+            if (phone2Input) phone2Input.value = '';
             if (relationInput) relationInput.value = '';
             if (testToggle) testToggle.checked = true;
+            speakSOS('No emergency contact saved. Please add an emergency contact first.');
         }
 
         setTimeout(() => {
@@ -142,7 +353,7 @@
         if (modePill) {
             if (contact.isTestMode !== false) {
                 modePill.style.display = 'inline-flex';
-                modePill.innerText = '🧪 Test Mode Active (Safe Simulation)';
+                modePill.innerText = '🚨 Escalation Workflow Armed';
             } else {
                 modePill.style.display = 'none';
             }
@@ -173,7 +384,9 @@
 
     function handleSaveContact() {
         const name = (getEl('sos-input-name')?.value || '').trim();
-        const phone = (getEl('sos-input-phone')?.value || '').trim().replace(/[\s\-()]/g, '');
+        const rawPhone1 = (getEl('sos-input-phone')?.value || '').trim();
+        const phone = rawPhone1.replace(/[\s\-()]/g, '');
+        const rawPhone2 = (getEl('sos-input-phone-2')?.value || '').trim();
         const relation = (getEl('sos-input-relation')?.value || '').trim();
         const isTestMode = Boolean(getEl('sos-input-test-mode')?.checked);
         const errorDiv = getEl('sos-setup-error');
@@ -195,8 +408,37 @@
             return false;
         }
 
-        const contactObj = { name, phone, relation, isTestMode };
-        localStorage.setItem('argus_emergency_contact', JSON.stringify(contactObj));
+        let phone2 = '';
+        if (rawPhone2) {
+            phone2 = normalizePhoneE164(rawPhone2);
+            if (!phone2) {
+                if (errorDiv) {
+                    errorDiv.innerText = 'Please enter a valid secondary phone number or leave it blank.';
+                    errorDiv.style.display = 'block';
+                }
+                return false;
+            }
+        }
+
+        const contactObj = { name, phone, phone2, relation, isTestMode };
+        safeStorageSet('argus_emergency_contact', JSON.stringify(contactObj));
+
+        // Synchronize with saved user profile contacts cleanly if profile exists
+        try {
+            const profile = getSavedUserProfile();
+            if (profile) {
+                const updated = Array.isArray(profile.emergencyContacts) ? profile.emergencyContacts.slice() : [];
+                updated[0] = { name, phone, relation: relation || 'Emergency Contact 1', isTestMode };
+                if (phone2) {
+                    updated[1] = { name: (updated[1] && updated[1].name) || 'Emergency Contact 2', phone: phone2, relation: 'Emergency Contact 2', isTestMode };
+                } else if (updated.length > 1) {
+                    updated.splice(1, 1);
+                }
+                profile.emergencyContacts = updated;
+                safeStorageSet('argus_user_profile', JSON.stringify(profile));
+            }
+        } catch (e) {}
+
         if (errorDiv) errorDiv.style.display = 'none';
 
         speakSOS(`Emergency contact ${name} saved successfully.`);
@@ -206,31 +448,230 @@
 
     function acquireDeviceLocation(timeoutMs = 4000) {
         return new Promise((resolve) => {
+            let settled = false;
+            let hardGuardTimer = null;
+
+            const finish = (result) => {
+                if (settled) return;
+                settled = true;
+                if (hardGuardTimer !== null) {
+                    clearTimeout(hardGuardTimer);
+                    hardGuardTimer = null;
+                }
+                resolve(result);
+            };
+
+            const resolveCachedOrDefault = (fallbackReason) => {
+                const cached = getLastKnownLocation();
+                if (cached) {
+                    finish({
+                        location: { latitude: cached.latitude, longitude: cached.longitude, accuracy: cached.accuracy },
+                        isCached: true,
+                        message: 'GPS unavailable; using last known location'
+                    });
+                    return;
+                }
+                finish({
+                    location: { latitude: 0, longitude: 0, accuracy: null },
+                    isCached: false,
+                    isFallbackDefault: true,
+                    message: fallbackReason
+                });
+            };
+
             if (typeof navigator === 'undefined' || !navigator.geolocation) {
-                resolve({ location: null, message: 'Geolocation not supported by device' });
+                resolveCachedOrDefault('Geolocation not supported by device');
                 return;
             }
-            navigator.geolocation.getCurrentPosition(
-                (position) => {
-                    resolve({
-                        location: {
-                            latitude: position.coords.latitude,
-                            longitude: position.coords.longitude,
-                            accuracy: position.coords.accuracy
-                        },
-                        message: 'Acquired live GPS coordinates'
-                    });
-                },
-                (err) => {
-                    resolve({ location: null, message: `GPS unavailable: ${err.message}` });
-                },
-                { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 10000 }
-            );
+
+            const overallBudgetMs = Math.max(100, Number(timeoutMs) || 4000) + 1500;
+            hardGuardTimer = setTimeout(() => {
+                resolveCachedOrDefault('GPS timed out; using fallback coordinates');
+            }, overallBudgetMs);
+            if (hardGuardTimer && typeof hardGuardTimer.unref === 'function') {
+                hardGuardTimer.unref();
+            }
+
+            try {
+                navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                        const lat = Number(position.coords.latitude);
+                        const lng = Number(position.coords.longitude);
+                        const acc = position.coords.accuracy;
+                        saveLastKnownLocation(lat, lng, acc);
+                        finish({
+                            location: { latitude: lat, longitude: lng, accuracy: acc },
+                            isCached: false,
+                            message: 'Acquired live GPS coordinates'
+                        });
+                    },
+                    (err) => {
+                        const cached = getLastKnownLocation();
+                        if (cached) {
+                            finish({
+                                location: { latitude: cached.latitude, longitude: cached.longitude, accuracy: cached.accuracy },
+                                isCached: true,
+                                message: 'GPS unavailable; using last known location'
+                            });
+                            return;
+                        }
+                        // Attempt OS cached location before falling back safely
+                        navigator.geolocation.getCurrentPosition(
+                            (cachedPos) => {
+                                const lat = Number(cachedPos.coords.latitude);
+                                const lng = Number(cachedPos.coords.longitude);
+                                const acc = cachedPos.coords.accuracy;
+                                saveLastKnownLocation(lat, lng, acc);
+                                finish({
+                                    location: { latitude: lat, longitude: lng, accuracy: acc },
+                                    isCached: true,
+                                    message: 'Using device cached GPS coordinates'
+                                });
+                            },
+                            () => {
+                                resolveCachedOrDefault(`GPS unavailable (${(err && err.message) || 'denied'}); using fallback coordinates`);
+                            },
+                            { enableHighAccuracy: false, timeout: 1200, maximumAge: 86400000 }
+                        );
+                    },
+                    { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 0 }
+                );
+            } catch (e) {
+                resolveCachedOrDefault('Geolocation unavailable; using fallback coordinates');
+            }
         });
     }
 
-    async function executeSOSDispatch() {
+    /**
+     * Reusable n8n Emergency SOS Webhook sender.
+     * Builds exact case-sensitive payload and posts to n8n with 10s timeout and 2s/4s/8s retry backoff.
+     * Logs ONLY non-sensitive request metadata and HTTP status codes.
+     */
+    async function sendSOS(userName, lat, lng, contact1, contact2, options = {}) {
+        const url = options.webhookUrl || N8N_SOS_WEBHOOK_URL;
+        const timeoutMs = Number.isFinite(Number(options.timeoutMs)) ? Number(options.timeoutMs) : SOS_REQUEST_TIMEOUT_MS;
+        const retryDelays = Array.isArray(options.retryDelaysMs) ? options.retryDelaysMs : SOS_RETRY_BACKOFF_MS;
+        const fetchImpl = options.fetchImpl || (typeof fetch === 'function' ? fetch : null);
+        const sleepFn = typeof options.sleepFn === 'function' ? options.sleepFn : sleep;
+
+        const payload = {
+            user_name: (typeof userName === 'string' && userName.trim()) ? userName.trim() : 'Argus User',
+            location: formatLocationString(lat, lng),
+            contact_1: normalizePhoneE164(contact1),
+            contact_2: normalizePhoneE164(contact2)
+        };
+
+        if (!fetchImpl) {
+            console.warn('[ArgusSOS] Webhook failed: fetch unavailable');
+            return { ok: false, status: 0, attempts: 0, error: 'Fetch API unavailable', payload };
+        }
+
+        const totalAttempts = retryDelays.length + 1;
+        let lastStatus = 0;
+        let lastError = 'Request failed';
+        let responseData = null;
+
+        for (let attemptIdx = 0; attemptIdx < totalAttempts; attemptIdx++) {
+            const attemptNum = attemptIdx + 1;
+            const AbortCtor = (typeof AbortController !== 'undefined') ? AbortController : root.AbortController;
+            const controller = AbortCtor ? new AbortCtor() : null;
+            let timerId = null;
+
+            if (controller) {
+                timerId = setTimeout(() => {
+                    controller.abort();
+                }, timeoutMs);
+            }
+
+            try {
+                console.info(`[ArgusSOS] POST ${url} (attempt ${attemptNum}/${totalAttempts})`);
+                const fetchOpts = {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                };
+                if (controller) {
+                    fetchOpts.signal = controller.signal;
+                }
+
+                const response = await fetchImpl(url, fetchOpts);
+                lastStatus = response && typeof response.status === 'number'
+                    ? response.status
+                    : (response && response.ok ? 200 : 0);
+
+                console.info(`[ArgusSOS] Webhook response status: ${lastStatus}`);
+
+                if (response && (response.status === 200 || response.ok)) {
+                    try {
+                        if (typeof response.json === 'function') {
+                            responseData = await response.json();
+                        }
+                    } catch (e) {}
+
+                    recordSuccessfulSOS();
+                    return {
+                        ok: true,
+                        status: lastStatus || 200,
+                        attempts: attemptNum,
+                        payload,
+                        data: responseData
+                    };
+                }
+
+                lastError = `HTTP ${lastStatus || 'non-2xx'}`;
+                console.warn(`[ArgusSOS] Webhook attempt ${attemptNum} returned non-2xx status: ${lastStatus}`);
+            } catch (err) {
+                const isTimeout = Boolean(err && err.name === 'AbortError');
+                lastError = isTimeout ? 'Request timed out (10s)' : 'Network error';
+                lastStatus = 0;
+                console.warn(`[ArgusSOS] Webhook attempt ${attemptNum} failed: ${isTimeout ? 'timeout' : 'network_error'}`);
+            } finally {
+                if (timerId !== null) {
+                    clearTimeout(timerId);
+                }
+            }
+
+            if (attemptIdx < retryDelays.length) {
+                await sleepFn(retryDelays[attemptIdx]);
+            }
+        }
+
+        return {
+            ok: false,
+            status: lastStatus,
+            attempts: totalAttempts,
+            error: lastError,
+            payload
+        };
+    }
+
+    async function executeSOSDispatch(dispatchOptions = {}) {
         if (isSOSDispatching) return false;
+
+        const cooldownMs = getSOSCooldownRemainingMs();
+        if (cooldownMs > 0) {
+            const waitSec = Math.ceil(cooldownMs / 1000);
+            const overlay = getEl('sos-modal-overlay');
+            const setupView = getEl('sos-setup-view');
+            const countdownView = getEl('sos-countdown-view');
+            const resultView = getEl('sos-result-view');
+            const badge = getEl('sos-result-badge');
+            const retryBtn = getEl('btn-sos-retry');
+            if (overlay) overlay.classList.add('active');
+            if (setupView) setupView.style.display = 'none';
+            if (countdownView) countdownView.style.display = 'none';
+            if (resultView) resultView.style.display = 'block';
+            if (retryBtn) retryBtn.style.display = 'none';
+            renderSOSBadge(
+                badge,
+                'sos-alert-success',
+                '✓ SOS ALREADY SENT',
+                'SOS sent. Alerting your emergency contacts.',
+                `Duplicate SOS ignored during 60s safety cooldown (${waitSec}s remaining).`
+            );
+            return false;
+        }
+
         isSOSDispatching = true;
 
         if (sosCountdownTimer) {
@@ -238,119 +679,204 @@
             sosCountdownTimer = null;
         }
 
-        const contact = getSavedEmergencyContact();
-        if (!contact) {
+        const ctx = getSOSEscalationContext();
+        if (!ctx.contact_1) {
             isSOSDispatching = false;
             openContactSetupModal(false);
             return false;
         }
 
+        const overlay = getEl('sos-modal-overlay');
         const modalTitle = getEl('sos-modal-title');
         const setupView = getEl('sos-setup-view');
         const countdownView = getEl('sos-countdown-view');
         const resultView = getEl('sos-result-view');
         const badge = getEl('sos-result-badge');
         const locInfo = getEl('sos-location-info');
+        const retryBtn = getEl('btn-sos-retry');
 
-        if (modalTitle) modalTitle.innerText = '🚨 Dispatching Emergency Alert...';
+        if (overlay) overlay.classList.add('active');
+        if (modalTitle) modalTitle.innerText = '🚨 Dispatching Emergency SOS...';
         if (setupView) setupView.style.display = 'none';
         if (countdownView) countdownView.style.display = 'none';
         if (resultView) resultView.style.display = 'block';
+        if (retryBtn) retryBtn.style.display = 'none';
 
         renderSOSBadge(
             badge,
             'sos-alert-warning',
             '⏳ Dispatching...',
-            'Inquiring GPS and submitting SOS request to backend...'
+            'Acquiring live GPS and sending SOS alert...'
         );
         if (locInfo) locInfo.innerText = '📍 Acquiring device location...';
 
-        speakSOS('Submitting emergency alert. Please hold.');
-
-        const locResult = await acquireDeviceLocation(4000);
-        if (locInfo) locInfo.innerText = `📍 ${locResult.message}`;
+        speakSOS('Triggering emergency SOS. Alerting your emergency contacts.');
 
         try {
-            const response = await fetch('/api/sos', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    contactName: contact.name,
-                    phoneNumber: contact.phone,
-                    location: locResult.location,
-                    isTestMode: !!contact.isTestMode
-                })
-            });
+            const locResult = await acquireDeviceLocation(4000);
+            if (locInfo) locInfo.innerText = `📍 ${locResult.message}`;
 
-            const data = await response.json();
+            const lat = locResult && locResult.location ? locResult.location.latitude : null;
+            const lng = locResult && locResult.location ? locResult.location.longitude : null;
 
-            if (response.ok && data.success) {
-                if (data.isTestMode) {
-                    renderSOSBadge(
-                        badge,
-                        'sos-alert-success',
-                        '✓ TEST MODE SUCCESS',
-                        data.message,
-                        `Simulated recipient: ${data.recipient}`
-                    );
-                    speakSOS('Test Mode: Simulated emergency alert processed successfully. No real message sent.');
-                } else {
-                    renderSOSBadge(
-                        badge,
-                        'sos-alert-success',
-                        '✓ ACCEPTED BY PROVIDER',
-                        data.message,
-                        `Message SID: ${data.messageSid || 'N/A'} • Provider Status: ${data.providerStatus || 'Queued'}`
-                    );
-                    speakSOS('Emergency alert accepted by WhatsApp provider. Delivery in progress.');
-                }
-            } else if (data.status === 'not_configured') {
+            const sendResult = await sendSOS(
+                ctx.user_name,
+                lat,
+                lng,
+                ctx.contact_1,
+                ctx.contact_2,
+                dispatchOptions
+            );
+
+            if (sendResult.ok) {
+                if (modalTitle) modalTitle.innerText = '✓ Emergency SOS Sent';
+                if (retryBtn) retryBtn.style.display = 'none';
+                const extraMsg = (sendResult.data && typeof sendResult.data.message === 'string' && sendResult.data.message.trim())
+                    ? sendResult.data.message.trim()
+                    : '';
                 renderSOSBadge(
                     badge,
-                    'sos-alert-warning',
-                    '⚠️ REAL WHATSAPP NOT CONFIGURED',
-                    data.error,
-                    'Tip: You can enable Test Mode in settings to verify the emergency workflow safely.'
+                    'sos-alert-success',
+                    '✓ SOS SENT',
+                    'SOS sent. Alerting your emergency contacts.',
+                    extraMsg && extraMsg !== 'SOS sent. Alerting your emergency contacts.' ? extraMsg : ''
                 );
-                speakSOS('Real WhatsApp sending is not configured on server. Check Vercel environment variables.');
-            } else {
-                renderSOSBadge(
-                    badge,
-                    'sos-alert-danger',
-                    '✗ ALERT DISPATCH FAILED',
-                    data.error || 'Failed to dispatch alert.',
-                    `Recipient: ${contact.phone}`
-                );
-                speakSOS('Emergency alert failed to dispatch. Dial 112 immediately if this is an emergency.');
+                speakSOS('SOS sent. Alerting your emergency contacts.');
+                return true;
             }
-            return true;
-        } catch (networkErr) {
+
+            if (modalTitle) modalTitle.innerText = '⚠️ Emergency SOS Failed';
+            if (retryBtn) {
+                retryBtn.style.display = 'inline-flex';
+                if (typeof retryBtn.focus === 'function') retryBtn.focus();
+            }
+            renderSOSBadge(
+                badge,
+                'sos-alert-danger',
+                '✗ SOS DISPATCH FAILED',
+                `Unable to send SOS alert after ${sendResult.attempts} attempts (${sendResult.error || 'error'}).`,
+                'Press Retry SOS or dial 112 immediately if this is an emergency.'
+            );
+            speakSOS('Emergency SOS failed to dispatch. Press Retry SOS or dial 112 immediately.');
+            return false;
+        } catch (unexpectedErr) {
+            if (modalTitle) modalTitle.innerText = '⚠️ Emergency SOS Error';
+            if (retryBtn) retryBtn.style.display = 'inline-flex';
             renderSOSBadge(
                 badge,
                 'sos-alert-danger',
                 '✗ NETWORK ERROR',
-                `Unable to contact server: ${networkErr.message}. If in immediate danger, dial 112 now.`
+                'Unable to reach emergency webhook. If in immediate danger, dial 112 now.'
             );
-            speakSOS('Network error connecting to emergency server. Dial 112 if in danger.');
+            speakSOS('Network error dispatching emergency SOS. Press Retry SOS or dial 112 if in danger.');
             return false;
         } finally {
             isSOSDispatching = false;
         }
     }
 
-    function triggerEmergencySOS() {
+    function retrySOS(options = {}) {
+        return executeSOSDispatch(options);
+    }
+
+    function triggerEmergencySOS(options = {}) {
+        const cooldownMs = getSOSCooldownRemainingMs();
+        if (cooldownMs > 0) {
+            return executeSOSDispatch(options);
+        }
+
         const contact = getSavedEmergencyContact();
         if (!contact) {
             openContactSetupModal(false);
-        } else {
-            openSOSCountdownWorkflow(contact);
+            return Promise.resolve(false);
         }
+
+        return executeSOSDispatch(options);
     }
 
     function openProfileModalSafe() {
         if (typeof window !== 'undefined' && window.argusProfileUI && typeof window.argusProfileUI.openModal === 'function') {
             window.argusProfileUI.openModal();
         }
+    }
+
+    function _handleDeviceMotion(event, options = {}) {
+        if (!event || isSOSDispatching || isSOSInCooldown()) return false;
+        const overlay = getEl('sos-modal-overlay');
+        if (overlay && overlay.classList && overlay.classList.contains('active')) return false;
+
+        let deltaMag = 0;
+        if (event.acceleration && (event.acceleration.x != null || event.acceleration.y != null || event.acceleration.z != null)) {
+            const ax = Number(event.acceleration.x) || 0;
+            const ay = Number(event.acceleration.y) || 0;
+            const az = Number(event.acceleration.z) || 0;
+            deltaMag = Math.sqrt(ax * ax + ay * ay + az * az);
+            if (deltaMag < 18) return false;
+        } else if (event.accelerationIncludingGravity) {
+            const gx = Number(event.accelerationIncludingGravity.x) || 0;
+            const gy = Number(event.accelerationIncludingGravity.y) || 0;
+            const gz = Number(event.accelerationIncludingGravity.z) || 0;
+            deltaMag = Math.abs(Math.sqrt(gx * gx + gy * gy + gz * gz) - 9.8);
+            if (deltaMag < 20) return false;
+        } else {
+            return false;
+        }
+
+        const now = Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now();
+        if (now - lastShakePeakAt < 120) return false;
+        lastShakePeakAt = now;
+
+        shakeTimestamps = shakeTimestamps.filter((ts) => now - ts <= 1500);
+        shakeTimestamps.push(now);
+
+        if (shakeTimestamps.length >= 3) {
+            shakeTimestamps = [];
+            triggerEmergencySOS(options);
+            return true;
+        }
+        return false;
+    }
+
+    function setupShakeSOSTrigger() {
+        if (isShakeListenerBound || typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+            return;
+        }
+        window.addEventListener('devicemotion', _handleDeviceMotion);
+        isShakeListenerBound = true;
+    }
+
+    async function requestShakePermission() {
+        if (typeof root !== 'undefined' && root.DeviceMotionEvent && typeof root.DeviceMotionEvent.requestPermission === 'function') {
+            try {
+                const state = await root.DeviceMotionEvent.requestPermission();
+                if (state === 'granted') {
+                    setupShakeSOSTrigger();
+                    return true;
+                }
+                return false;
+            } catch (e) {
+                return false;
+            }
+        }
+        setupShakeSOSTrigger();
+        return true;
+    }
+
+    function warmLastKnownLocationIfPermitted() {
+        if (typeof navigator === 'undefined' || !navigator.geolocation || !navigator.permissions || typeof navigator.permissions.query !== 'function') {
+            return;
+        }
+        try {
+            navigator.permissions.query({ name: 'geolocation' }).then((status) => {
+                if (status && status.state === 'granted') {
+                    navigator.geolocation.getCurrentPosition(
+                        (pos) => saveLastKnownLocation(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
+                        () => {},
+                        { enableHighAccuracy: false, maximumAge: 300000, timeout: 3000 }
+                    );
+                }
+            }).catch(() => {});
+        } catch (e) {}
     }
 
     if (typeof window !== 'undefined') {
@@ -361,8 +887,16 @@
             }
         });
 
+        setupShakeSOSTrigger();
+        warmLastKnownLocationIfPermitted();
+
         window.getSavedEmergencyContact = getSavedEmergencyContact;
+        window.getSOSEscalationContext = getSOSEscalationContext;
+        window.normalizePhoneE164 = normalizePhoneE164;
+        window.sendSOS = sendSOS;
+        window.retrySOS = retrySOS;
         window.triggerEmergencySOS = triggerEmergencySOS;
+        window.requestShakePermission = requestShakePermission;
         window.openContactSetupModal = openContactSetupModal;
         window.handleSaveContact = handleSaveContact;
         window.openSOSCountdownWorkflow = openSOSCountdownWorkflow;
@@ -375,8 +909,24 @@
     }
 
     const exported = {
+        N8N_SOS_WEBHOOK_URL,
+        SOS_REQUEST_TIMEOUT_MS,
+        SOS_RETRY_BACKOFF_MS,
+        SOS_COOLDOWN_MS,
+        normalizePhoneE164,
+        formatLocationString,
+        getLastKnownLocation,
+        saveLastKnownLocation,
         getSavedEmergencyContact,
+        getSOSEscalationContext,
+        getSOSCooldownRemainingMs,
+        isSOSInCooldown,
+        sendSOS,
+        retrySOS,
         triggerEmergencySOS,
+        setupShakeSOSTrigger,
+        requestShakePermission,
+        _handleDeviceMotion,
         openContactSetupModal,
         handleSaveContact,
         openSOSCountdownWorkflow,
@@ -388,7 +938,15 @@
         openProfileModalSafe,
         renderSOSBadge,
         _isDispatching: () => isSOSDispatching,
-        _hasActiveTimer: () => Boolean(sosCountdownTimer)
+        _hasActiveTimer: () => Boolean(sosCountdownTimer),
+        _resetCooldownForTests: () => {
+            lastSuccessfulSOSTimestamp = 0;
+            shakeTimestamps = [];
+            lastShakePeakAt = 0;
+            try {
+                if (typeof localStorage !== 'undefined') localStorage.removeItem(LAST_SOS_SENT_KEY);
+            } catch (e) {}
+        }
     };
 
     if (typeof module !== 'undefined' && module.exports) {
