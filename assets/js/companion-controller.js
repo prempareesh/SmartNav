@@ -44,6 +44,7 @@
       this._errorRecoveryTimer = null;
       this._lastErrorSpokenText = '';
       this._lastErrorSpokenAt = 0;
+      this._audioFallbackRetried = false;
       this.currentState = 'idle'; // idle | listening-wake | listening | processing | speaking | error
 
       // Active Language (en, te, hi) & most recently confirmed spoken language
@@ -245,6 +246,7 @@
 
       // Sync user profile display name
       this.syncUserProfile();
+      this.setRobotState('idle');
 
       // Initialize interactive 3D robot companion if container exists
       const robotContainer = document.getElementById('interactive-3d-robot-container');
@@ -329,7 +331,70 @@
         this.speechService.setLanguage(code);
       }
 
+      if (this.currentState === 'idle') {
+        this.setRobotState('idle');
+      }
+
       return code;
+    }
+
+    _getUiLabel(key, langOverride = null) {
+      const lang = langOverride || this.currentLanguage || this.lastConfirmedLanguage || 'en';
+      const labels = {
+        en: {
+          ready: 'Ready',
+          tap_to_speak: 'Tap to Speak',
+          tap_retry: 'Tap to try again',
+          listening: "I'm listening...",
+          listening_multi: 'Listening (EN / TE / HI)...',
+          listening_wake: 'Listening for "Hey Argus"...',
+          processing: 'Understanding...',
+          processing_req: 'Understanding request...',
+          speaking: 'Argus is responding...',
+          service_unavailable: 'AI service unavailable',
+          timeout: 'Request timed out',
+          network_error: 'Network error',
+          too_large: 'Audio too large',
+          unsupported_audio: 'Audio format error',
+          no_speech: 'No speech detected'
+        },
+        te: {
+          ready: 'సిద్ధంగా ఉంది',
+          tap_to_speak: 'మాట్లాడడానికి నొక్కండి',
+          tap_retry: 'మళ్లీ ప్రయత్నించండి',
+          listening: 'వింటున్నాను...',
+          listening_multi: 'వింటున్నాను (EN / TE / HI)...',
+          listening_wake: '"హే ఆర్గస్" కోసం వింటున్నాను...',
+          processing: 'అర్థం చేసుకుంటున్నాను...',
+          processing_req: 'మీ అభ్యర్థనను అర్థం చేసుకుంటున్నాను...',
+          speaking: 'ఆర్గస్ సమాధానం ఇస్తోంది...',
+          service_unavailable: 'ఏఐ సేవ అందుబాటులో లేదు',
+          timeout: 'సమయం ముగిసింది',
+          network_error: 'నెట్‌వర్క్ లోపం',
+          too_large: 'ఆడియో చాలా పెద్దది',
+          unsupported_audio: 'ఆడియో ఫార్మాట్ లోపం',
+          no_speech: 'మాట వినిపించలేదు'
+        },
+        hi: {
+          ready: 'तैयार है',
+          tap_to_speak: 'बोलने के लिए टैप करें',
+          tap_retry: 'फिर से प्रयास करें',
+          listening: 'सुन रहा हूँ...',
+          listening_multi: 'सुन रहा हूँ (EN / TE / HI)...',
+          listening_wake: '"हे आर्गस" सुन रहा हूँ...',
+          processing: 'समझ रहा हूँ...',
+          processing_req: 'आपका अनुरोध समझ रहा हूँ...',
+          speaking: 'आर्गस जवाब दे रहा है...',
+          service_unavailable: 'एआई सेवा उपलब्ध नहीं है',
+          timeout: 'समय समाप्त हो गया',
+          network_error: 'नेटवर्क त्रुटि',
+          too_large: 'ऑडियो बहुत लंबा है',
+          unsupported_audio: 'ऑडियो फ़ॉर्मेट त्रुटि',
+          no_speech: 'कोई आवाज़ नहीं सुनी'
+        }
+      };
+      const dict = labels[lang] || labels.en;
+      return dict[key] || labels.en[key] || '';
     }
 
     _getSpokenConfirm(route) {
@@ -808,7 +873,7 @@
     }
 
     _returnToStandby() {
-      this.setRobotState('idle', 'Ready');
+      this.setRobotState('idle', this._getUiLabel('ready'));
       if (this.wakeWordEnabled && !this.isModalActive()) {
         setTimeout(() => this.startWakeWordListening(), 300);
       }
@@ -846,6 +911,7 @@
      */
     handleTapToSpeak() {
       if (this.isModalActive() || this.isProcessingIntent) return;
+      this._audioFallbackRetried = false;
 
       // Second tap during audio recording stops recording early to submit right away
       if (this.isRecordingAudio && this.speechService && typeof this.speechService.stopAudioRecording === 'function') {
@@ -1279,6 +1345,11 @@
         if (lang === 'hi') return 'सुन रहा हूँ। कृपया अब बोलें।';
         return 'Listening. Please speak now.';
       }
+      if (kind === 'audio_fallback_speech') {
+        if (lang === 'te') return 'దయచేసి మీ ప్రశ్నను మళ్లీ స్పష్టంగా చెప్పండి.';
+        if (lang === 'hi') return 'कृपया अपना प्रश्न फिर से स्पष्ट बोलें।';
+        return 'Switching to voice recognition. Please speak your question again.';
+      }
       if (kind === 'processing_prompt') {
         if (lang === 'te') return 'మీ ప్రశ్నను ప్రాసెస్ చేస్తున్నాను.';
         if (lang === 'hi') return 'आपके प्रश्न को समझ रहा हूँ।';
@@ -1464,7 +1535,8 @@
         language: this.currentLanguage || 'en',
         autoDetectLanguage: this.autoDetectLanguage,
         conversationHistory: this.conversationHistory,
-        userName: this.getUserDisplayName()
+        userName: this.getUserDisplayName(),
+        allowProviderFallback: true
       }, rawTranscript);
     }
 
@@ -1499,7 +1571,7 @@
       };
 
       try {
-        this.setRobotState('processing', 'Understanding request...');
+        this.setRobotState('processing', this._getUiLabel('processing_req', errLang));
         const controller = typeof AbortController === 'function' ? new AbortController() : null;
         if (controller) {
           timer = setTimeout(() => controller.abort(), this.INTENT_REQUEST_TIMEOUT_MS);
@@ -1517,29 +1589,53 @@
           timer = null;
         }
 
+        const data = (resp && typeof resp.json === 'function')
+          ? await resp.json().catch(() => null)
+          : null;
+
         if (!resp || !resp.ok) {
           const status = resp && Number(resp.status);
+          const canRecoverAudioWithSpeech = Boolean(
+            !fallbackTranscript &&
+            !this._audioFallbackRetried &&
+            data &&
+            data.fallbackToSpeechTranscript === true &&
+            this.speechService &&
+            typeof this.speechService.isSupported === 'function' &&
+            this.speechService.isSupported()
+          );
+          if (canRecoverAudioWithSpeech) {
+            this._audioFallbackRetried = true;
+            this.isProcessingIntent = false;
+            const retryPrompt = this._getLocalizedFallbackPrompt('audio_fallback_speech', errLang);
+            this.setRobotState('speaking', this._getUiLabel('speaking', errLang));
+            this.setTranscript(retryPrompt);
+            if (typeof this.speechService.speak === 'function') {
+              this.speechService.speak(retryPrompt, () => {
+                this.startCommandListening();
+              });
+            } else {
+              this.startCommandListening();
+            }
+            return null;
+          }
+
           const kind = status === 504
             ? 'timeout'
             : status === 413
               ? 'too_large'
-              : status === 400
-                ? 'unsupported_audio'
-                : 'service_unavailable';
-          const statusLabel = kind === 'timeout'
-            ? 'Request timed out'
-            : kind === 'too_large'
-              ? 'Audio too large'
-              : kind === 'unsupported_audio'
-                ? 'Audio format error'
-                : 'AI service unavailable';
+              : status === 422
+                ? 'no_speech'
+                : status === 400
+                  ? 'unsupported_audio'
+                  : 'service_unavailable';
+          const statusLabel = this._getUiLabel(kind, errLang);
           return handleIntentFailure(kind, statusLabel);
         }
 
-        const data = await resp.json();
         const validIntent = data && data.success ? this._validateClientIntent(data.intent) : null;
         if (!validIntent) {
-          return handleIntentFailure('service_unavailable', 'Invalid AI response');
+          return handleIntentFailure('service_unavailable', this._getUiLabel('service_unavailable', errLang));
         }
 
         const spokenTranscript = validIntent.transcript || fallbackTranscript || '';
@@ -1899,8 +1995,12 @@
         this.robotStage.classList.add(`state-${state}`);
       }
 
-      if (this.robotStatusText && statusText) {
-        this.robotStatusText.textContent = statusText;
+      if (this.robotStatusText) {
+        if (statusText) {
+          this.robotStatusText.textContent = statusText;
+        } else if (state === 'idle') {
+          this.robotStatusText.textContent = this._getUiLabel('ready');
+        }
       }
 
       // Update interactive 3D robot companion actions
@@ -1917,23 +2017,23 @@
       if (this.tapButtonLabel) {
         switch (state) {
           case 'listening':
-            this.tapButtonLabel.textContent = "I'm listening...";
+            this.tapButtonLabel.textContent = this._getUiLabel('listening');
             break;
           case 'listening-wake':
-            this.tapButtonLabel.textContent = 'Listening for "Hey Argus"...';
+            this.tapButtonLabel.textContent = this._getUiLabel('listening_wake');
             break;
           case 'processing':
-            this.tapButtonLabel.textContent = 'Understanding...';
+            this.tapButtonLabel.textContent = this._getUiLabel('processing');
             break;
           case 'speaking':
-            this.tapButtonLabel.textContent = 'Argus is responding...';
+            this.tapButtonLabel.textContent = this._getUiLabel('speaking');
             break;
           case 'error':
-            this.tapButtonLabel.textContent = 'Tap to try again';
+            this.tapButtonLabel.textContent = this._getUiLabel('tap_retry');
             break;
           case 'idle':
           default:
-            this.tapButtonLabel.textContent = 'Tap to Speak';
+            this.tapButtonLabel.textContent = this._getUiLabel('tap_to_speak');
             break;
         }
       }
