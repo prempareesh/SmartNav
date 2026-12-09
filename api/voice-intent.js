@@ -139,7 +139,7 @@ INTENT CATEGORIES (choose the single best fit):
 - "open_profile": User wants to open/edit their profile or emergency contact settings.
 - "clarification": Unclear, silent, or ambiguous input. Ask a short, polite clarifying question.
 - "cancel": User asks to stop/cancel.
-- "sos_confirmation": ONLY when the user explicitly states they are in danger or asks for Emergency SOS / calling their emergency contact. NEVER trigger on casual "help" questions.
+- "sos_confirmation": ONLY when the user explicitly states they are in danger, calls for Emergency SOS, asks to contact their emergency contact, or gives an urgent standalone distress cry like "Hey Argus, help", "Help me!", "సహాయం!", "बचाओ!", or "मदद!". NEVER trigger on task help requests like "help me walk" or "how can you help me?".
 
 LANGUAGE, SCRIPT & VISUAL SAFETY RULES:
 - Set "responseLanguage" to the language the user asked for (if switching or translating) or the language they spoke ("detectedLanguage"). For ambiguous single words, default to the user's preferred language setting.

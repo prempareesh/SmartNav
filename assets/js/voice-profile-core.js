@@ -136,13 +136,15 @@
         storage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(toSave));
         storage.setItem('argus_language_preference', langVal);
 
-        // Sync Primary Emergency Contact with existing Emergency SOS module
+        // Sync Primary & Secondary Emergency Contacts with Emergency SOS module
         if (toSave.emergencyContacts && toSave.emergencyContacts.length > 0) {
           const primary = toSave.emergencyContacts[0];
-          if (primary && primary.name && primary.phone) {
+          const secondary = toSave.emergencyContacts[1] || null;
+          if (primary && (primary.name || primary.phone)) {
             storage.setItem(EMERGENCY_CONTACT_KEY, JSON.stringify({
-              name: primary.name,
-              phone: primary.phone,
+              name: primary.name || 'Emergency Contact 1',
+              phone: primary.phone || '',
+              phone2: (secondary && secondary.phone) ? secondary.phone : '',
               relation: primary.relation || 'Emergency Contact 1',
               isTestMode: primary.isTestMode !== false
             }));

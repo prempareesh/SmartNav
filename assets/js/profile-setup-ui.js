@@ -1078,15 +1078,15 @@
         return;
       }
 
-      // Validate contact 1 phone if name provided
-      if (c1Name && c1Phone && !SpokenTextNormalizer.isValidPhoneNumber(c1Phone)) {
+      // Validate contact 1 phone if provided
+      if (c1Phone && !SpokenTextNormalizer.isValidPhoneNumber(c1Phone)) {
         errorDiv.innerText = "Please enter a valid phone number for Emergency Contact 1.";
         errorDiv.style.display = 'block';
         return;
       }
 
-      // Validate contact 2 phone if name provided
-      if (c2Name && c2Phone && !SpokenTextNormalizer.isValidPhoneNumber(c2Phone)) {
+      // Validate contact 2 phone if provided
+      if (c2Phone && !SpokenTextNormalizer.isValidPhoneNumber(c2Phone)) {
         errorDiv.innerText = "Please enter a valid phone number for Emergency Contact 2.";
         errorDiv.style.display = 'block';
         return;
@@ -1105,22 +1105,23 @@
       profile.completed = true;
 
       const contacts = [];
-      if (c1Name) {
+      if (c1Name || c1Phone) {
         contacts.push({
-          name: c1Name,
+          name: c1Name || 'Emergency Contact 1',
           phone: c1Phone,
           relation: 'Emergency Contact 1',
           isTestMode: true
         });
       }
-      if (c2Name) {
+      if (c2Name || c2Phone) {
         contacts.push({
-          name: c2Name,
+          name: c2Name || 'Emergency Contact 2',
           phone: c2Phone,
           relation: 'Emergency Contact 2',
           isTestMode: true
         });
       }
+      profile.emergencyContacts = contacts;
       const saved = ProfileStorage.saveProfile(profile);
       ProfileStorage.setLanguagePreference(selectedLang);
 

@@ -167,12 +167,16 @@
         {
           id: 'emergency-sos',
           name: 'Emergency SOS',
-          action: () => {
+          action: (actionMeta = {}) => {
             if (typeof root.triggerEmergencySOS === 'function') {
-              root.triggerEmergencySOS();
+              root.triggerEmergencySOS({
+                triggerMethod: actionMeta.triggerMethod || 'voice',
+                triggerPhrase: actionMeta.triggerPhrase || null,
+                language: actionMeta.language || undefined
+              });
             }
           },
-          regex: /(emergency sos|call my emergency contact|call emergency contact|trigger emergency sos|trigger sos|help me\b(?!\s*(walk|navigate|read|see|find|identify|guide|with|understand|look|check))|call 112|send help|danger|emergency|ఎమర్జెన్సీ ఎస్ఓఎస్|నా అత్యవసర కాంటాక్ట్‌కు కాల్ చేయి|సహాయం కావాలి|నాకు సహాయం చేయండి(?!\s*(నడవడానికి|చదవడానికి))|అత్యవసరం|ఎమర్జెన్సీ|इमरजेंसी एसओएस|मेरे आपातकालीन संपर्क को कॉल करो|मदद चाहिए|मेरी मदद करो(?!\s*(चलने|पढ़ने))|आपातकाल|इमरजेंसी)/i,
+          regex: /^(?:help|సహాయం|మదద్|मदद)$|(emergency sos|call my emergency contact|call emergency contact|trigger emergency sos|trigger sos|help me\b(?!\s*(walk|navigate|read|see|find|identify|guide|with|understand|look|check))|call 112|send help|danger|emergency|ఎమర్జెన్సీ ఎస్ఓఎస్|నా అత్యవసర కాంటాక్ట్‌కు కాల్ చేయి|సహాయం కావాలి|నాకు సహాయం చేయండి(?!\s*(నడవడానికి|చదవడానికి))|అత్యవసరం|ఎమర్జెన్సీ|इमरजेंसी एसओएस|मेरे आपातकालीन संपर्क को कॉल करो|मदद चाहिए|मेरी मदद करो(?!\s*(चलने|पढ़ने))|आपातकाल|इमरजेंसी)/i,
           spokenConfirm: 'Opening Emergency SOS. You have 5 seconds to cancel.',
           spokenConfirms: {
             en: 'Opening Emergency SOS. You have 5 seconds to cancel.',
@@ -1273,26 +1277,11 @@
       if (matched) {
         this.setRobotState('speaking', `Launching ${matched.name}...`);
         this.setTranscript(`✓ Command recognized: "${matched.name}"`);
-
-        // Spoken confirmation before navigation
-        let hasExecuted = false;
-        const doNavigate = () => {
-          if (hasExecuted) return;
-          hasExecuted = true;
-          this._executeRoute(matched);
-        };
-
-        const spokenText = this._getSpokenConfirm(matched);
-        if (this.speechService) {
-          // Safety timeout in case TTS onend does not fire in 3 seconds
-          const fallbackTimer = setTimeout(doNavigate, 3000);
-          this.speechService.speak(spokenText, () => {
-            clearTimeout(fallbackTimer);
-            doNavigate();
-          });
-        } else {
-          doNavigate();
-        }
+        this._speakAndExecuteRoute(matched, this._getSpokenConfirm(matched), null, {
+          triggerMethod: 'voice',
+          triggerPhrase: rawTranscript,
+          language: this.lastConfirmedLanguage || this.currentLanguage || 'en'
+        });
       } else {
         // Check for ambiguous query to ask a helpful clarifying question
         const isAmbiguous = /\b(help|assist|what can you do|how to use|options)\b/i.test(normalized) ||
@@ -1889,8 +1878,12 @@
         }
         const sosRoute = this.routes.find((r) => r.id === 'emergency-sos');
         if (sosRoute) {
-          // Safety: Only opens 5-second explicit confirmation modal, never auto-dispatches
-          this._speakAndExecuteRoute(sosRoute, this._getSpokenConfirm(sosRoute));
+          // Safety: Opens explicit 5-second confirmation/cancellation workflow cleanly
+          this._speakAndExecuteRoute(sosRoute, this._getSpokenConfirm(sosRoute), null, {
+            triggerMethod: 'voice',
+            triggerPhrase: spokenTranscript || validIntent.transcript || null,
+            language: targetLang
+          });
         }
         return validIntent;
       }
@@ -1985,13 +1978,22 @@
       return validIntent;
     }
 
-    _speakAndExecuteRoute(route, spokenText, overrideUrl = null) {
+    _speakAndExecuteRoute(route, spokenText, overrideUrl = null, actionMeta = {}) {
       let hasExecuted = false;
       const doNavigate = () => {
         if (hasExecuted) return;
         hasExecuted = true;
-        this._executeRoute(route, overrideUrl);
+        this._executeRoute(route, overrideUrl, actionMeta);
       };
+
+      // Emergency SOS opens the explicit 5-second confirmation modal immediately without waiting 3s for prior TTS
+      if (route && route.id === 'emergency-sos') {
+        doNavigate();
+        if (typeof root.triggerEmergencySOS !== 'function' && this.speechService) {
+          this.speechService.speak(spokenText);
+        }
+        return;
+      }
 
       if (this.speechService) {
         const fallbackTimer = setTimeout(doNavigate, 3000);
@@ -2098,9 +2100,10 @@
         return findRoute('optima-vision');
       }
 
-      // Intent G: Emergency SOS
+      // Intent G: Emergency SOS (matches distress cries & standalone "help", not "help me walk/read")
       const isSosIntent =
-        /\b(help\s+me|i('m|\s+am)\s+in\s+danger|emergency|call\s+112|call\s+(my\s+)?(emergency\s+)?contact|need\s+urgent\s+help|save\s+me)\b/i.test(combined) ||
+        /^(?:help|సహాయం|మదద్|मदद)$/i.test(norm) ||
+        /\b(help\s+me\b(?!\s*(?:walk|navigate|read|see|find|identify|guide|with|understand|look|check))|i('m|\s+am)\s+in\s+danger|emergency|call\s+112|call\s+(my\s+)?(emergency\s+)?contact|need\s+urgent\s+help|save\s+me)\b/i.test(combined) ||
         /(సహాయం\s+కావాలి|నాకు\s+సహాయం\s+చేయండి|అత్యవసరం|నేను\s+ప్రమాదంలో\s+ఉన్నాను|కాపాడండి)/i.test(combined) ||
         /(मदद\s+चाहिए|मेरी\s+मदद\s+करो|आपातकाल|खतरे\s+में\s+हूँ|बचाओ|इमरजेंसी)/i.test(combined);
 
@@ -2121,10 +2124,10 @@
       return null;
     }
 
-    _executeRoute(route, overrideUrl = null) {
+    _executeRoute(route, overrideUrl = null, actionMeta = {}) {
       try {
         if (typeof route.action === 'function') {
-          route.action();
+          route.action(actionMeta);
           this.setRobotState('idle', 'Ready');
         } else if (overrideUrl || route.url) {
           if (this._isNavigating) return;
