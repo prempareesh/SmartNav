@@ -235,7 +235,7 @@ test('Gemini Voice Intent Endpoint (/api/voice-intent) — Security & Validation
             models: {
                 generateContent: async ({ model }) => {
                     calls.push(model);
-                    if (model === 'gemini-3.5-flash-lite') {
+                    if (model === 'gemini-3.5-flash') {
                         return { text: '{not valid json' };
                     }
                     return {
@@ -258,7 +258,7 @@ test('Gemini Voice Intent Endpoint (/api/voice-intent) — Security & Validation
         });
         await voiceIntentHandler(req, res);
         assert.equal(res.statusCode, 200);
-        assert.deepEqual(calls, ['gemini-3.5-flash-lite', 'gemini-3.5-flash']);
+        assert.deepEqual(calls, ['gemini-3.5-flash', 'gemini-3.5-flash-lite']);
         assert.equal(res.body.intent.module, 'night_vision');
 
         // Timeout test
@@ -275,6 +275,95 @@ test('Gemini Voice Intent Endpoint (/api/voice-intent) — Security & Validation
         await voiceIntentHandler(tRes.req, tRes.res);
         assert.equal(tRes.res.statusCode, 504);
         assert.equal(tRes.res.body.success, false);
+        voiceIntentHandler._setClientFactoryForTests(null);
+    });
+
+    await t.test('3b. Enforces /api/voice-intent shared budget with abortSignal & skips fallback when remaining budget is low', async () => {
+        process.env.GEMINI_API_KEY = 'TEST_KEY_ONLY';
+        let aborted = false;
+        let attempts = 0;
+
+        voiceIntentHandler._setBudgetForTests({
+            overallTimeoutMs: 75,
+            audioPrimaryMs: 65,
+            textPrimaryMs: 65,
+            fallbackMaxMs: 60,
+            minRemainingMs: 40
+        });
+        voiceIntentHandler._setClientFactoryForTests(() => ({
+            models: {
+                generateContent: ({ config }) => {
+                    attempts++;
+                    return new Promise((_, reject) => {
+                        if (config && config.abortSignal) {
+                            config.abortSignal.addEventListener('abort', () => {
+                                aborted = true;
+                                const err = new Error('Aborted');
+                                err.name = 'AbortError';
+                                reject(err);
+                            });
+                        }
+                    });
+                }
+            }
+        }));
+
+        try {
+            const { req, res } = createReqRes('POST', { transcript: 'What is ahead of me?' });
+            await voiceIntentHandler(req, res);
+            assert.equal(aborted, true, 'Primary Gemini call must receive abortSignal abort');
+            assert.equal(attempts, 1, 'Must NOT invoke fallback when remaining budget is below minRemainingMs');
+            assert.equal(res.statusCode, 504);
+            assert.equal(res.body.success, false);
+        } finally {
+            voiceIntentHandler._setBudgetForTests(null);
+            voiceIntentHandler._setClientFactoryForTests(null);
+        }
+    });
+
+    await t.test('4. Validates multimodal audio payloads (format, MIME, size) and runs single-call transcription + intent', async () => {
+        process.env.GEMINI_API_KEY = 'TEST_KEY_ONLY';
+        const badMime = createReqRes('POST', { audio: 'data:audio/flac;base64,' + 'A'.repeat(64) });
+        await voiceIntentHandler(badMime.req, badMime.res);
+        assert.equal(badMime.res.statusCode, 400);
+
+        const tooBig = createReqRes('POST', { audio: 'data:audio/webm;base64,' + 'A'.repeat(4 * 1024 * 1024 + 10) });
+        await voiceIntentHandler(tooBig.req, tooBig.res);
+        assert.equal(tooBig.res.statusCode, 413);
+
+        let sdkCalls = 0;
+        voiceIntentHandler._setClientFactoryForTests(() => ({
+            models: {
+                generateContent: async () => {
+                    sdkCalls++;
+                    return {
+                        text: JSON.stringify({
+                            intent: 'visual_question',
+                            transcript: 'నా ముందు ఎంతమంది ఉన్నారు?',
+                            detectedLanguage: 'te',
+                            responseLanguage: 'te',
+                            targetModule: 'none',
+                            visionMode: 'scene',
+                            visionPrompt: 'నా ముందు ఎంతమంది ఉన్నారు?',
+                            confidence: 0.96,
+                            response: 'మీ ముందు ఎంతమంది ఉన్నారో చూస్తున్నాను.'
+                        })
+                    };
+                }
+            }
+        }));
+
+        const validAudio = createReqRes('POST', {
+            audio: 'data:audio/webm;codecs=opus;base64,' + 'A'.repeat(120),
+            language: 'en',
+            autoDetectLanguage: true
+        });
+        await voiceIntentHandler(validAudio.req, validAudio.res);
+        assert.equal(validAudio.res.statusCode, 200);
+        assert.equal(sdkCalls, 1);
+        assert.equal(validAudio.res.body.intent.detectedLanguage, 'te');
+        assert.equal(validAudio.res.body.intent.intent, 'visual_question');
+        assert.equal(validAudio.res.body.intent.transcript, 'నా ముందు ఎంతమంది ఉన్నారు?');
         voiceIntentHandler._setClientFactoryForTests(null);
     });
 });
@@ -698,17 +787,873 @@ test('Companion Controller — Natural Intent, Multilingual Routing, Fallback & 
         assert.ok(w2.location.href.startsWith('./Visual%20Explanation/index.html?mode=scene&autoScan=1&prompt='));
         assert.equal(w2.location.href.includes('<script>'), false);
     });
+
+    await t.test('Inline Visual Q&A captures live camera frame, handles follow-ups, language switch, and failures honestly', async () => {
+        const apiRequests = [];
+        let trackStopped = 0;
+        const prevNavDesc = Object.getOwnPropertyDescriptor(global, 'navigator');
+        const prevCreateEl = global.document ? global.document.createElement : undefined;
+
+        const { controller, mockWindow, spoken } = createCompanionHarness({
+            fetchImpl: async (url, opts) => {
+                const parsedBody = JSON.parse(opts.body);
+                apiRequests.push({ url, body: parsedBody });
+                if (url === '/api/voice-intent') {
+                    if (parsedBody.transcript.includes('How many people')) {
+                        return {
+                            ok: true,
+                            json: async () => ({
+                                success: true,
+                                intent: {
+                                    intent: 'count_objects',
+                                    transcript: parsedBody.transcript,
+                                    detectedLanguage: 'en',
+                                    responseLanguage: 'en',
+                                    targetModule: 'none',
+                                    visionMode: 'scene',
+                                    visionPrompt: 'How many people are in front of me?',
+                                    confidence: 0.95,
+                                    response: 'Checking who is in front of you.'
+                                }
+                            })
+                        };
+                    }
+                    if (parsedBody.transcript.includes('left')) {
+                        return {
+                            ok: true,
+                            json: async () => ({
+                                success: true,
+                                intent: {
+                                    intent: 'visual_question',
+                                    transcript: parsedBody.transcript,
+                                    detectedLanguage: 'en',
+                                    responseLanguage: 'en',
+                                    targetModule: 'none',
+                                    visionMode: 'scene',
+                                    visionPrompt: 'Look at the left side: is anyone or anything on the left?',
+                                    confidence: 0.93,
+                                    response: 'Checking your left side.'
+                                }
+                            })
+                        };
+                    }
+                    if (parsedBody.transcript.includes('Telugu')) {
+                        return {
+                            ok: true,
+                            json: async () => ({
+                                success: true,
+                                intent: {
+                                    intent: 'language_switch',
+                                    transcript: parsedBody.transcript,
+                                    detectedLanguage: 'en',
+                                    responseLanguage: 'te',
+                                    targetModule: 'none',
+                                    visionMode: 'scene',
+                                    visionPrompt: '',
+                                    confidence: 0.97,
+                                    response: 'ఇకపై నేను తెలుగులో మాట్లాడుతాను.'
+                                }
+                            })
+                        };
+                    }
+                    return {
+                        ok: true,
+                        json: async () => ({
+                            success: true,
+                            intent: {
+                                intent: 'general_question',
+                                transcript: parsedBody.transcript,
+                                detectedLanguage: 'en',
+                                responseLanguage: 'en',
+                                targetModule: 'none',
+                                visionMode: 'scene',
+                                visionPrompt: '',
+                                confidence: 0.92,
+                                response: 'I am Argus, ready to help you explore your surroundings.'
+                            }
+                        })
+                    };
+                }
+                if (url === '/api/vision') {
+                    if (parsedBody.customPrompt.includes('left')) {
+                        return {
+                            ok: true,
+                            json: async () => ({ success: true, model: 'gemini-3.5-flash-lite', description: 'There is a wooden chair on your left.' })
+                        };
+                    }
+                    return {
+                        ok: true,
+                        json: async () => ({ success: true, model: 'gemini-3.5-flash-lite', description: 'There are 2 people standing ahead of you.' })
+                    };
+                }
+                return { ok: false, status: 404 };
+            }
+        });
+
+        Object.defineProperty(global, 'navigator', {
+            configurable: true,
+            value: {
+                mediaDevices: {
+                    getUserMedia: async () => ({
+                        getTracks: () => [{ stop: () => { trackStopped++; } }]
+                    })
+                }
+            }
+        });
+        global.document.createElement = (tag) => {
+            if (tag === 'video') {
+                return { muted: true, playsInline: true, readyState: 4, videoWidth: 640, videoHeight: 480, play: async () => {}, addEventListener: () => {} };
+            }
+            if (tag === 'canvas') {
+                return { width: 0, height: 0, getContext: () => ({ drawImage: () => {} }), toDataURL: () => 'data:image/jpeg;base64,AAAA' };
+            }
+            return {};
+        };
+
+        try {
+            // 1. Visual question -> captures frame, calls /api/vision with original prompt, does not navigate
+            await controller.processNaturalVoiceCommand('How many people are in front of me?');
+            await new Promise((r) => setTimeout(r, 25));
+            assert.equal(mockWindow.location.href, '');
+            assert.equal(trackStopped, 1);
+            assert.ok(spoken.some((s) => s.text === 'There are 2 people standing ahead of you.'));
+
+            // 2. Follow-up question -> receives prior conversationHistory and calls /api/vision again
+            await controller.processNaturalVoiceCommand('What about on my left?');
+            await new Promise((r) => setTimeout(r, 25));
+            const visionCalls = apiRequests.filter((r) => r.url === '/api/vision');
+            assert.equal(visionCalls.length, 2);
+            assert.equal(visionCalls[1].body.preferProvider, 'gemini');
+            assert.ok(visionCalls[1].body.conversationHistory.some((h) => h.text.includes('2 people')));
+            assert.ok(spoken.some((s) => s.text === 'There is a wooden chair on your left.'));
+
+            // 3. Language switch -> updates controller language to 'te' without reload
+            await controller.processNaturalVoiceCommand('Tell me in Telugu.');
+            await new Promise((r) => setTimeout(r, 25));
+            assert.equal(controller.currentLanguage, 'te');
+            assert.ok(spoken.some((s) => s.text.includes('తెలుగులో')));
+
+            // 4. General conversational question -> answers directly without navigating or starting camera
+            await controller.processNaturalVoiceCommand('What can you do for me?');
+            await new Promise((r) => setTimeout(r, 25));
+            assert.equal(trackStopped, 2); // camera was NOT started for general_question
+            assert.ok(spoken.some((s) => s.text.includes('I am Argus')));
+        } finally {
+            if (prevCreateEl) global.document.createElement = prevCreateEl;
+            if (prevNavDesc) Object.defineProperty(global, 'navigator', prevNavDesc);
+        }
+    });
+
+    await t.test('Inline Visual Q&A reports camera denial & vision API failure honestly without fabricating answers', async () => {
+        const prevNavDesc = Object.getOwnPropertyDescriptor(global, 'navigator');
+        const prevCreateEl = global.document ? global.document.createElement : undefined;
+        let visionCalls = 0;
+
+        const { controller, spoken } = createCompanionHarness({
+            fetchImpl: async (url) => {
+                if (url === '/api/voice-intent') {
+                    return {
+                        ok: true,
+                        json: async () => ({
+                            success: true,
+                            intent: {
+                                intent: 'describe_scene',
+                                transcript: 'What does my surroundings look like?',
+                                detectedLanguage: 'en',
+                                responseLanguage: 'en',
+                                targetModule: 'none',
+                                visionMode: 'scene',
+                                visionPrompt: 'Describe the surroundings.',
+                                confidence: 0.95,
+                                response: 'Describing your surroundings.'
+                            }
+                        })
+                    };
+                }
+                visionCalls++;
+                return { ok: false, status: 502, json: async () => ({ success: false, error: 'Upstream failed' }) };
+            }
+        });
+
+        try {
+            // Case A: Camera permission denied
+            Object.defineProperty(global, 'navigator', {
+                configurable: true,
+                value: {
+                    mediaDevices: {
+                        getUserMedia: async () => {
+                            const err = new Error('Denied');
+                            err.name = 'NotAllowedError';
+                            throw err;
+                        }
+                    }
+                }
+            });
+            global.document.createElement = () => ({});
+            await controller.processNaturalVoiceCommand('What does my surroundings look like?');
+            await new Promise((r) => setTimeout(r, 20));
+            assert.equal(visionCalls, 0);
+            assert.ok(spoken.some((s) => s.text.includes('Camera permission was denied')));
+
+            // Case B: Camera works, but /api/vision returns 502 -> must report failure honestly
+            Object.defineProperty(global, 'navigator', {
+                configurable: true,
+                value: {
+                    mediaDevices: {
+                        getUserMedia: async () => ({ getTracks: () => [{ stop: () => {} }] })
+                    }
+                }
+            });
+            global.document.createElement = (tag) =>
+                tag === 'video'
+                    ? { readyState: 4, videoWidth: 640, videoHeight: 480, play: async () => {} }
+                    : { width: 0, height: 0, getContext: () => ({ drawImage: () => {} }), toDataURL: () => 'data:image/jpeg;base64,AAAA' };
+
+            await controller.processNaturalVoiceCommand('What does my surroundings look like?');
+            await new Promise((r) => setTimeout(r, 20));
+            assert.equal(visionCalls, 1);
+            assert.ok(spoken.some((s) => s.text.includes('could not analyze the camera image')));
+        } finally {
+            if (prevCreateEl) global.document.createElement = prevCreateEl;
+            if (prevNavDesc) Object.defineProperty(global, 'navigator', prevNavDesc);
+        }
+    });
+
+    await t.test('Audio-service 502/503/504 & network failures speak clear EN/TE/HI errors and return to standby', async () => {
+        const cases = [
+            { lang: 'en', status: 504, ok: false, expectText: 'timed out' },
+            { lang: 'te', status: 503, ok: false, expectText: 'అందుబాటులో లేదు' },
+            { lang: 'hi', status: 502, ok: false, expectText: 'उपलब्ध नहीं' },
+            { lang: 'en', throwErr: new Error('Failed to fetch'), expectText: 'Network error' },
+            { lang: 'en', throwErr: Object.assign(new Error('Aborted'), { name: 'AbortError' }), expectText: 'timed out' }
+        ];
+
+        for (const sc of cases) {
+            const { controller, spoken } = createCompanionHarness({
+                fetchImpl: async () => {
+                    if (sc.throwErr) throw sc.throwErr;
+                    return { ok: sc.ok, status: sc.status, json: async () => ({ success: false }) };
+                }
+            });
+            controller.setLanguage(sc.lang, false);
+            await controller.processAudioVoiceCommand('data:audio/webm;base64,' + 'A'.repeat(120), 'audio/webm');
+            await new Promise((r) => setTimeout(r, 70));
+
+            assert.equal(controller.isProcessingIntent, false, 'Must not stay stuck processing');
+            assert.equal(controller.currentState, 'idle', 'Must recover cleanly to standby');
+            assert.ok(spoken.some((s) => s.text.includes(sc.expectText)), `Expected spoken error including "${sc.expectText}" for ${sc.lang}, got: ${JSON.stringify(spoken)}`);
+            assert.equal(spoken.filter((s) => s.text.includes(sc.expectText)).length, 1, 'Must not speak duplicate identical errors');
+        }
+    });
+
+    await t.test('Wake-word natural visual questions go to Gemini + inline camera QA without redirecting to VisionAid', async () => {
+        const apiRequests = [];
+        const prevNavDesc = Object.getOwnPropertyDescriptor(global, 'navigator');
+        const prevCreateEl = global.document ? global.document.createElement : undefined;
+
+        const { controller, mockWindow, navHistory, spoken } = createCompanionHarness({
+            fetchImpl: async (url, opts) => {
+                const parsedBody = JSON.parse(opts.body);
+                apiRequests.push({ url, body: parsedBody });
+                if (url === '/api/voice-intent') {
+                    return {
+                        ok: true,
+                        json: async () => ({
+                            success: true,
+                            intent: {
+                                intent: parsedBody.transcript.includes('read') ? 'read_text' : 'describe_scene',
+                                transcript: parsedBody.transcript,
+                                detectedLanguage: 'en',
+                                responseLanguage: 'en',
+                                targetModule: 'none',
+                                visionMode: parsedBody.transcript.includes('read') ? 'document' : 'scene',
+                                visionPrompt: parsedBody.transcript,
+                                confidence: 0.95,
+                                response: 'Checking your camera view.'
+                            }
+                        })
+                    };
+                }
+                return {
+                    ok: true,
+                    json: async () => ({ success: true, provider: 'gemini', model: 'gemini-3.5-flash-lite', description: 'You are in a bright study room with a desk ahead.' })
+                };
+            }
+        });
+
+        Object.defineProperty(global, 'navigator', {
+            configurable: true,
+            value: {
+                mediaDevices: {
+                    getUserMedia: async () => ({ getTracks: () => [{ stop: () => {} }] })
+                }
+            }
+        });
+        global.document.createElement = (tag) =>
+            tag === 'video'
+                ? { muted: true, playsInline: true, readyState: 4, videoWidth: 640, videoHeight: 480, play: async () => {}, addEventListener: () => {} }
+                : { width: 0, height: 0, getContext: () => ({ drawImage: () => {} }), toDataURL: () => 'data:image/jpeg;base64,AAAA' };
+
+        try {
+            for (const phrase of [
+                'Hey Argus, what do you see?',
+                'Hey Argus, describe my surroundings.',
+                'Hey Argus, read this.'
+            ]) {
+                apiRequests.length = 0;
+                spoken.length = 0;
+                controller.toggleWakeWord(true);
+                controller._onListeningChange(true);
+
+                // Interim event must be ignored (no duplicate execution / premature cut)
+                controller.handleWakeSpeechResult('Hey Argus', false);
+                assert.equal(apiRequests.length, 0);
+
+                // Final utterance strips prefix and routes natural question to Gemini -> inline /api/vision
+                controller.handleWakeSpeechResult(phrase, true);
+                await new Promise((r) => setTimeout(r, 40));
+
+                assert.equal(navHistory.length, 0, `Visual question "${phrase}" must NOT redirect to VisionAid`);
+                assert.equal(mockWindow.location.href, '');
+                assert.equal(apiRequests[0].url, '/api/voice-intent');
+                assert.ok(!apiRequests[0].body.transcript.toLowerCase().includes('hey argus'), 'Wake-word prefix must be stripped');
+                assert.equal(apiRequests[1].url, '/api/vision');
+                assert.ok(spoken.some((s) => s.text.includes('bright study room')));
+
+                // Duplicate rapid event within cooldown is suppressed
+                controller.toggleWakeWord(true);
+                controller.handleWakeSpeechResult(phrase, true);
+                await new Promise((r) => setTimeout(r, 20));
+                assert.equal(apiRequests.length, 2, 'Duplicate wake utterance within window must not re-fire');
+                await new Promise((r) => setTimeout(r, 0));
+            }
+        } finally {
+            if (prevCreateEl) global.document.createElement = prevCreateEl;
+            if (prevNavDesc) Object.defineProperty(global, 'navigator', prevNavDesc);
+        }
+    });
+
+    await t.test('Wake-word explicit module command navigates directly without Gemini', async () => {
+        let intentCalls = 0;
+        const { controller, mockWindow, spoken } = createCompanionHarness({
+            fetchImpl: async () => {
+                intentCalls++;
+                return { ok: true, json: async () => ({}) };
+            }
+        });
+        controller.toggleWakeWord(true);
+        controller._onListeningChange(true);
+        controller.handleWakeSpeechResult('Hey Argus, open VisionAid', true);
+        await new Promise((r) => setTimeout(r, 25));
+
+        assert.equal(intentCalls, 0);
+        assert.equal(mockWindow.location.href, './Visual%20Explanation/index.html');
+        assert.ok(spoken.some((s) => s.text.includes('VisionAid')));
+    });
+
+    await t.test('Camera unavailable or denied speaks localized notice for visual questions without legacy regex fallthrough', async () => {
+        const prevNavDesc = Object.getOwnPropertyDescriptor(global, 'navigator');
+        for (const lang of ['en', 'te', 'hi']) {
+            const { controller, mockWindow, spoken } = createCompanionHarness({
+                fetchImpl: async () => ({
+                    ok: true,
+                    json: async () => ({
+                        success: true,
+                        intent: {
+                            intent: 'describe_scene',
+                            transcript: 'What does my surroundings look like?',
+                            detectedLanguage: lang,
+                            responseLanguage: lang,
+                            targetModule: 'none',
+                            visionMode: 'scene',
+                            visionPrompt: 'Describe surroundings',
+                            confidence: 0.94,
+                            response: 'Looking around.'
+                        }
+                    })
+                })
+            });
+
+            Object.defineProperty(global, 'navigator', { configurable: true, value: {} });
+            await controller.processNaturalVoiceCommand('What is written on this label?');
+            await new Promise((r) => setTimeout(r, 25));
+
+            assert.equal(mockWindow.location.href, '', 'Must NOT navigate or fall back to legacy regex');
+            assert.ok(spoken.length >= 1, `Must speak camera-unavailable notice in ${lang}`);
+            assert.ok(!spoken.some((s) => s.text.includes("didn't recognize")), 'Must NOT invoke processVoiceCommand unrecognized message');
+        }
+        if (prevNavDesc) Object.defineProperty(global, 'navigator', prevNavDesc);
+    });
+
+    await t.test('MediaRecorder MIME detection preserves Safari MP4, rejects unsupported formats, handles onstop timeout, and always stops tracks', async () => {
+        const prevKey = process.env.GEMINI_API_KEY;
+        const prevNavDesc = Object.getOwnPropertyDescriptor(global, 'navigator');
+        const prevFileReader = global.FileReader;
+        const { controller } = createCompanionHarness();
+        delete require.cache[require.resolve('../assets/js/voice-profile-core.js')];
+        const Core = require('../assets/js/voice-profile-core.js');
+        const svc = new Core.ArgusSpeechService('en');
+        assert.ok(controller);
+
+        let trackStops = 0;
+        const makeStream = () => ({ getTracks: () => [{ stop: () => { trackStops++; } }] });
+
+        try {
+            global.FileReader = class MockFileReader {
+                readAsDataURL(blob) {
+                    const mime = blob && blob.type ? blob.type : 'application/octet-stream';
+                    this.result = `data:${mime};base64,` + 'A'.repeat(256);
+                    if (this.onloadend) this.onloadend();
+                }
+            };
+            Object.defineProperty(global, 'navigator', {
+                configurable: true,
+                value: { mediaDevices: { getUserMedia: async () => makeStream() } }
+            });
+
+            // 1. Safari MP4 container preserved verbatim without mislabeling as audio/webm
+            global.window.MediaRecorder = class SafariMediaRecorder {
+                static isTypeSupported(t) { return t.startsWith('audio/mp4'); }
+                constructor() { this.state = 'inactive'; this.mimeType = 'audio/mp4;codecs=mp4a.40.2'; }
+                start() { this.state = 'recording'; }
+                stop() {
+                    this.state = 'inactive';
+                    if (this.ondataavailable) {
+                        this.ondataavailable({ data: new Blob([new Uint8Array(256)], { type: 'audio/mp4;codecs=mp4a.40.2' }) });
+                    }
+                    if (this.onstop) this.onstop();
+                }
+            };
+            const safariPromise = svc.recordAudioCommand({ maxDurationMs: 2000 });
+            await new Promise((r) => setTimeout(r, 20));
+            svc.stopAudioRecording();
+            const safariRes = await safariPromise;
+            assert.equal(safariRes.ok, true);
+            assert.equal(safariRes.audioMimeType, 'audio/mp4');
+            assert.equal(safariRes.audioFullMimeType, 'audio/mp4;codecs=mp4a.40.2');
+            assert.ok(safariRes.audio.startsWith('data:audio/mp4;codecs=mp4a.40.2;base64,'));
+            assert.equal(trackStops, 1);
+
+            // Verify server accepts Safari MP4 codec data URL
+            process.env.GEMINI_API_KEY = 'TEST_KEY_ONLY';
+            const mp4Parsed = voiceIntentHandler.parseAudioInput(safariRes.audio, safariRes.audioMimeType);
+            assert.equal(mp4Parsed.valid, true);
+            assert.equal(mp4Parsed.mimeType, 'audio/mp4');
+
+            // 2. Unsupported/empty format is rejected (NEVER mislabeled as audio/webm) and stops tracks
+            global.window.MediaRecorder = class WeirdMediaRecorder {
+                static isTypeSupported() { return false; }
+                constructor() { this.state = 'inactive'; this.mimeType = 'audio/flac'; }
+                start() { this.state = 'recording'; }
+                stop() {
+                    this.state = 'inactive';
+                    if (this.ondataavailable) this.ondataavailable({ data: new Blob([new Uint8Array(256)], { type: 'audio/flac' }) });
+                    if (this.onstop) this.onstop();
+                }
+            };
+            const unsupPromise = svc.recordAudioCommand({ maxDurationMs: 2000 });
+            await new Promise((r) => setTimeout(r, 20));
+            svc.stopAudioRecording();
+            const unsupRes = await unsupPromise;
+            assert.equal(unsupRes.ok, false);
+            assert.equal(unsupRes.reason, 'unsupported-format');
+            assert.equal(trackStops, 2);
+
+            // 3. Recorder stop() that hangs without onstop hits safety timeout and stops tracks cleanly
+            global.window.MediaRecorder = class HangingMediaRecorder {
+                static isTypeSupported(t) { return t === 'audio/webm'; }
+                constructor() { this.state = 'inactive'; this.mimeType = 'audio/webm'; }
+                start() { this.state = 'recording'; }
+                stop() { this.state = 'inactive'; /* intentionally never fires onstop */ }
+            };
+            const hangPromise = svc.recordAudioCommand({ maxDurationMs: 2000, onstopTimeoutMs: 60 });
+            await new Promise((r) => setTimeout(r, 20));
+            svc.stopAudioRecording();
+            const hangRes = await hangPromise;
+            assert.equal(hangRes.ok, false);
+            assert.equal(hangRes.reason, 'audio-capture');
+            assert.equal(trackStops, 3);
+            assert.equal(svc.isListening, false);
+
+            // 4. Recorder onerror and manual cancel() both stop all mic tracks cleanly
+            global.window.MediaRecorder = class ErrorMediaRecorder {
+                static isTypeSupported(t) { return t === 'audio/webm'; }
+                constructor() { this.state = 'inactive'; this.mimeType = 'audio/webm'; }
+                start() { this.state = 'recording'; }
+                stop() { this.state = 'inactive'; }
+            };
+            const errPromise = svc.recordAudioCommand({ maxDurationMs: 2000 });
+            await new Promise((r) => setTimeout(r, 15));
+            svc._activeAudioRecorder.onerror();
+            const errRes = await errPromise;
+            assert.equal(errRes.ok, false);
+            assert.equal(trackStops, 4);
+
+            const cancelPromise = svc.recordAudioCommand({ maxDurationMs: 2000 });
+            await new Promise((r) => setTimeout(r, 15));
+            svc.cancel();
+            const cancelRes = await cancelPromise;
+            assert.equal(cancelRes.ok, false);
+            assert.equal(cancelRes.reason, 'cancelled');
+            assert.equal(trackStops, 5);
+        } finally {
+            global.FileReader = prevFileReader;
+            if (prevNavDesc) Object.defineProperty(global, 'navigator', prevNavDesc);
+            if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+            else process.env.GEMINI_API_KEY = prevKey;
+        }
+    });
+
+    await t.test('Accessible Tap-to-Speak flow speaks listening/processing cues & Telugu error on lastConfirmedLanguage', async () => {
+        const { controller, spoken } = createCompanionHarness({
+            fetchImpl: async () => ({
+                ok: false,
+                status: 503,
+                json: async () => ({ success: false })
+            })
+        });
+        controller.setLanguage('te', false);
+        controller.speechService.supportsAudioRecording = () => true;
+        controller.speechService.recordAudioCommand = async () => ({
+            ok: true,
+            audio: 'data:audio/webm;base64,' + 'A'.repeat(120),
+            audioMimeType: 'audio/webm'
+        });
+
+        await controller._startMultilingualAudioCapture();
+        await new Promise((r) => setTimeout(r, 70));
+
+        assert.ok(spoken.some((s) => s.text.includes('వింటున్నాను')), 'Must speak Telugu listening prompt before mic opens');
+        assert.ok(spoken.some((s) => s.text.includes('ప్రాసెస్ చేస్తున్నాను')), 'Must speak Telugu processing cue after recording');
+        assert.ok(spoken.some((s) => s.text.includes('అందుబాటులో లేదు')), 'Must speak Telugu service unavailable error using lastConfirmedLanguage');
+        assert.equal(controller.currentState, 'idle');
+    });
+
+    await t.test('Multilingual wake-word detection works across EN/TE/HI regardless of selected app language and avoids false activation', () => {
+        const { controller } = createCompanionHarness();
+        const crossLanguageCases = [
+            { appLang: 'en', phrase: 'Hey Argus', expectWake: true, expectRem: '' },
+            { appLang: 'en', phrase: 'heyargus', expectWake: true, expectRem: '' },
+            { appLang: 'en', phrase: 'హే ఆర్గస్', expectWake: true, expectRem: '' },
+            { appLang: 'en', phrase: 'హేఆర్గస్', expectWake: true, expectRem: '' },
+            { appLang: 'en', phrase: 'సరే హే ఆర్గస్, నా ముందు ఏముంది?', expectWake: true, expectRem: 'నా ముందు ఏముంది?' },
+            { appLang: 'en', phrase: 'हे आर्गस', expectWake: true, expectRem: '' },
+            { appLang: 'en', phrase: 'हेआर्गस', expectWake: true, expectRem: '' },
+            { appLang: 'en', phrase: 'अरे हे आर्गस जी, मेरे सामने क्या है?', expectWake: true, expectRem: 'मेरे सामने क्या है?' },
+            { appLang: 'te', phrase: 'Hey Argus, what do you see?', expectWake: true, expectRem: 'what do you see?' },
+            { appLang: 'hi', phrase: 'హే ఆర్గస్, నా ముందు ఏముంది?', expectWake: true, expectRem: 'నా ముందు ఏముంది?' },
+            { appLang: 'te', phrase: 'हे आर्गस, मेरे सामने क्या है?', expectWake: true, expectRem: 'मेरे सामने क्या है?' },
+            { appLang: 'en', phrase: 'My birthday is in August', expectWake: false, expectRem: '' },
+            { appLang: 'te', phrase: 'ఆగస్టు నెలలో వస్తాను', expectWake: false, expectRem: '' },
+            { appLang: 'hi', phrase: 'अगस्त का महीना', expectWake: false, expectRem: '' }
+        ];
+
+        for (const c of crossLanguageCases) {
+            controller.setLanguage(c.appLang, false);
+            assert.equal(
+                controller._detectWakeWord(c.phrase),
+                c.expectWake,
+                `Wake detection mismatch for appLang=${c.appLang}, phrase="${c.phrase}"`
+            );
+            if (c.expectWake) {
+                assert.equal(
+                    controller._extractAfterWakeWord(c.phrase),
+                    c.expectRem,
+                    `Wake remainder mismatch for phrase="${c.phrase}"`
+                );
+            }
+        }
+    });
+
+    await t.test('Wake-word inspects multi-alternative SpeechRecognition results & standalone Indic wake unlocks multilingual audio capture', async () => {
+        const apiRequests = [];
+        const prevNavDesc = Object.getOwnPropertyDescriptor(global, 'navigator');
+        const prevCreateEl = global.document ? global.document.createElement : undefined;
+
+        const { controller, spoken } = createCompanionHarness({
+            fetchImpl: async (url, opts) => {
+                const body = JSON.parse(opts.body);
+                apiRequests.push({ url, body });
+                if (url === '/api/voice-intent') {
+                    return {
+                        ok: true,
+                        json: async () => ({
+                            success: true,
+                            intent: {
+                                intent: 'visual_question',
+                                transcript: 'నా ముందు ఏముంది?',
+                                detectedLanguage: 'te',
+                                responseLanguage: 'te',
+                                targetModule: 'none',
+                                visionMode: 'scene',
+                                visionPrompt: 'What is in front of the user?',
+                                confidence: 0.96,
+                                response: 'మీ ముందు ఉన్నది చూస్తున్నాను.'
+                            }
+                        })
+                    };
+                }
+                return {
+                    ok: true,
+                    json: async () => ({ success: true, provider: 'gemini', description: 'మీ ముందు ఒక బల్ల ఉంది.' })
+                };
+            }
+        });
+
+        Object.defineProperty(global, 'navigator', {
+            configurable: true,
+            value: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => {} }] }) } }
+        });
+        global.document.createElement = (tag) =>
+            tag === 'video'
+                ? { muted: true, playsInline: true, readyState: 4, videoWidth: 640, videoHeight: 480, play: async () => {}, addEventListener: () => {} }
+                : { width: 0, height: 0, getContext: () => ({ drawImage: () => {} }), toDataURL: () => 'data:image/jpeg;base64,AAAA' };
+
+        try {
+            // Part 1: Multi-alternative wake matching (app in English, alt[0] noisy "hay august birthday", alt[1] has Telugu wake + query)
+            controller.setLanguage('en', false);
+            controller.toggleWakeWord(true);
+            controller._onListeningChange(true);
+            controller.handleWakeSpeechResult('hay august birthday', true, ['hay august birthday', 'హే ఆర్గస్, నా ముందు ఏముంది?']);
+            await new Promise((r) => setTimeout(r, 40));
+            assert.equal(apiRequests[0].url, '/api/voice-intent');
+            assert.equal(apiRequests[0].body.transcript, 'నా ముందు ఏముంది?');
+            assert.equal(apiRequests[1].url, '/api/vision');
+            assert.ok(spoken.some((s) => s.text === 'మీ ముందు ఒక బల్ల ఉంది.'));
+
+            // Part 2: Standalone wake word while app is English -> switches follow-up capture to multilingual MediaRecorder -> Telugu Gemini answer
+            apiRequests.length = 0;
+            spoken.length = 0;
+            controller.setLanguage('en', false);
+            let recorderCalled = 0;
+            controller.speechService.supportsAudioRecording = () => true;
+            controller.speechService.recordAudioCommand = async () => {
+                recorderCalled++;
+                return { ok: true, audio: 'data:audio/webm;base64,' + 'A'.repeat(120), audioMimeType: 'audio/webm' };
+            };
+            controller.toggleWakeWord(true);
+            controller._onListeningChange(true);
+            controller.handleWakeSpeechResult('హే ఆర్గస్', true);
+            await new Promise((r) => setTimeout(r, 270));
+
+            assert.equal(recorderCalled, 1, 'Standalone wake word must capture follow-up via multilingual MediaRecorder when supported');
+            assert.equal(apiRequests[0].url, '/api/voice-intent');
+            assert.ok(apiRequests[0].body.audio, 'Raw audio reaches Gemini without English SpeechRecognition lock');
+            assert.equal(controller.currentLanguage, 'te');
+        } finally {
+            if (prevCreateEl) global.document.createElement = prevCreateEl;
+            if (prevNavDesc) Object.defineProperty(global, 'navigator', prevNavDesc);
+        }
+    });
+
+    await t.test('Wake-word followed by explicit TE/HI/EN Object Detection & PathGuide commands navigates directly', async () => {
+        const navCases = [
+            { appLang: 'te', phrase: 'Hey Argus, open Object Detection.', url: './object-detection-pro/index.html' },
+            { appLang: 'en', phrase: 'హే ఆర్గస్, ఆబ్జెక్ట్ డిటెక్షన్ తెరువు', url: './object-detection-pro/index.html' },
+            { appLang: 'en', phrase: 'हे आर्गस, ऑब्जेक्ट डिटेक्शन खोलो', url: './object-detection-pro/index.html' },
+            { appLang: 'en', phrase: 'Hey Argus, open PathGuide.', url: './Night-Vision/index.html' },
+            { appLang: 'en', phrase: 'హే ఆర్గస్, పాత్ గైడ్ తెరువు', url: './Night-Vision/index.html' },
+            { appLang: 'te', phrase: 'हे आर्गस, पाथगाइड खोलो', url: './Night-Vision/index.html' }
+        ];
+
+        for (const nc of navCases) {
+            let intentCalled = 0;
+            const { controller, mockWindow } = createCompanionHarness({
+                fetchImpl: async () => {
+                    intentCalled++;
+                    return { ok: true, json: async () => ({}) };
+                }
+            });
+            controller.setLanguage(nc.appLang, false);
+            controller.toggleWakeWord(true);
+            controller._onListeningChange(true);
+            controller.handleWakeSpeechResult(nc.phrase, true);
+            await new Promise((r) => setTimeout(r, 20));
+            assert.equal(intentCalled, 0, `Explicit module wake command should navigate directly: ${nc.phrase}`);
+            assert.equal(mockWindow.location.href, nc.url, `Target route mismatch for: ${nc.phrase}`);
+        }
+    });
+
+    await t.test('Long Telugu/Hindi TTS cue resolves/cancels cleanly before MediaRecorder starts (zero cueGuard vs isSpeaking busy race)', async () => {
+        let cancelCalls = 0;
+        let recorderCalls = 0;
+        const { controller } = createCompanionHarness({
+            fetchImpl: async () => ({
+                ok: true,
+                json: async () => ({
+                    success: true,
+                    intent: {
+                        intent: 'general_question',
+                        transcript: 'హలో ఆర్గస్',
+                        detectedLanguage: 'te',
+                        responseLanguage: 'te',
+                        targetModule: 'none',
+                        visionMode: 'scene',
+                        visionPrompt: '',
+                        confidence: 0.95,
+                        response: 'నమస్కారం!'
+                    }
+                })
+            })
+        });
+        controller.setLanguage('te', false);
+        controller.speechService.isSpeaking = false;
+        controller.speechService.speak = () => {
+            // Simulate long TTS prompt that has NOT fired onEnd yet
+            controller.speechService.isSpeaking = true;
+        };
+        controller.speechService.cancel = () => {
+            cancelCalls++;
+            controller.speechService.isSpeaking = false;
+        };
+        controller.speechService.supportsAudioRecording = () => true;
+        controller.speechService.recordAudioCommand = async () => {
+            recorderCalls++;
+            assert.equal(controller.speechService.isSpeaking, false, 'Speech must NOT still be marked speaking when mic opens');
+            return { ok: true, audio: 'data:audio/webm;base64,' + 'A'.repeat(120), audioMimeType: 'audio/webm' };
+        };
+
+        await controller._startMultilingualAudioCapture({ cueTimeoutMs: 110 });
+        assert.equal(cancelCalls, 1, 'Stalled TTS cue must cancel before starting MediaRecorder');
+        assert.equal(recorderCalls, 1, 'MediaRecorder must start cleanly after TTS settles');
+    });
+
+    await t.test('All six module entry HTML files and referenced local CSS/JS assets exist cleanly on disk', () => {
+        const rootDir = path.join(__dirname, '..');
+        const checks = [
+            { html: 'Night-Vision/index.html', assets: ['Night-Vision/style.css', 'Night-Vision/script.js', 'assets/night-vision-core.js'] },
+            { html: 'object-detection-pro/index.html', assets: ['object-detection-pro/style.css', 'object-detection-pro/app.js'] },
+            { html: 'Visual Explanation/index.html', assets: ['Visual Explanation/vision-aid.css', 'Visual Explanation/vision-aid.js'] },
+            { html: 'queue-detection/index.html', assets: ['queue-detection/style.css', 'queue-detection/app.js'] },
+            { html: 'Camera Check/index.html', assets: ['Camera Check/style.css', 'Camera Check/script.js'] }
+        ];
+        for (const c of checks) {
+            const htmlPath = path.join(rootDir, c.html);
+            assert.ok(fs.existsSync(htmlPath), `Missing module HTML: ${c.html}`);
+            for (const asset of c.assets) {
+                assert.ok(fs.existsSync(path.join(rootDir, asset)), `Missing module asset: ${asset}`);
+            }
+        }
+    });
 });
 
-test('Live Gemini Intent Classification (Runs only when GEMINI_API_KEY env var is set)', {
+test('/api/vision Shared Execution Deadline, AbortController Cancellation & Bounded Fallback (Mocked)', async (t) => {
+    const visionHandler = require('../api/vision.js');
+    const prevNvidia = process.env.NVIDIA_API_KEY;
+    const prevGemini = process.env.GEMINI_API_KEY;
+
+    t.afterEach(() => {
+        visionHandler._setTestHooksForTests({});
+        _resetSecurityStateForTests();
+        if (prevNvidia === undefined) delete process.env.NVIDIA_API_KEY;
+        else process.env.NVIDIA_API_KEY = prevNvidia;
+        if (prevGemini === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = prevGemini;
+    });
+
+    const sampleImage = 'data:image/jpeg;base64,' + 'A'.repeat(120);
+
+    await t.test('1. Gemini primary times out with abortSignal -> bounded NVIDIA fallback succeeds within shared deadline', async () => {
+        process.env.GEMINI_API_KEY = 'TEST_KEY';
+        process.env.NVIDIA_API_KEY = 'TEST_NVIDIA';
+        let geminiAborted = false;
+        let fallbackCalls = 0;
+
+        visionHandler._setTestHooksForTests({
+            budget: { overallTimeoutMs: 240, geminiPrimaryTimeoutMs: 45, nvidiaPrimaryTimeoutMs: 120, fallbackMaxTimeoutMs: 150, minRemainingMs: 30 },
+            geminiClientFactory: () => ({
+                models: {
+                    generateContent: ({ config }) => new Promise((_, reject) => {
+                        if (config && config.abortSignal) {
+                            config.abortSignal.addEventListener('abort', () => {
+                                geminiAborted = true;
+                                const err = new Error('Aborted');
+                                err.name = 'AbortError';
+                                reject(err);
+                            });
+                        }
+                    })
+                }
+            }),
+            fetchImpl: async () => {
+                fallbackCalls++;
+                return {
+                    ok: true,
+                    json: async () => ({ choices: [{ message: { content: 'A clear desk with a laptop.' } }] })
+                };
+            }
+        });
+
+        const { req, res } = createReqRes('POST', { image: sampleImage, mode: 'scene', preferProvider: 'gemini' });
+        await visionHandler(req, res);
+        assert.equal(geminiAborted, true, 'Primary Gemini request must receive AbortSignal abort');
+        assert.equal(fallbackCalls, 1);
+        assert.equal(res.statusCode, 200);
+        assert.equal(res.body.provider, 'nvidia');
+        assert.equal(res.body.description, 'A clear desk with a laptop.');
+    });
+
+    await t.test('2. Skips fallback completely when remaining budget is below minRemainingMs and returns 504 without fabricating', async () => {
+        process.env.GEMINI_API_KEY = 'TEST_KEY';
+        process.env.NVIDIA_API_KEY = 'TEST_NVIDIA';
+        let fallbackCalls = 0;
+
+        visionHandler._setTestHooksForTests({
+            budget: { overallTimeoutMs: 70, geminiPrimaryTimeoutMs: 65, nvidiaPrimaryTimeoutMs: 65, fallbackMaxTimeoutMs: 65, minRemainingMs: 40 },
+            geminiClientFactory: () => ({
+                models: {
+                    generateContent: () => new Promise((resolve) => setTimeout(() => resolve({ text: 'Late' }), 500))
+                }
+            }),
+            fetchImpl: async () => {
+                fallbackCalls++;
+                return { ok: true, json: async () => ({ choices: [{ message: { content: 'Should not run' } }] }) };
+            }
+        });
+
+        const { req, res } = createReqRes('POST', { image: sampleImage, mode: 'scene', preferProvider: 'gemini' });
+        await visionHandler(req, res);
+        assert.equal(fallbackCalls, 0, 'Must NOT attempt fallback when insufficient budget remains');
+        assert.equal(res.statusCode, 504);
+        assert.equal(res.body.success, false);
+        assert.equal(res.body.description, undefined);
+    });
+
+    await t.test('3. Returns honest HTTP 502 (never 200 fabricated text) when both primary and fallback fail', async () => {
+        process.env.GEMINI_API_KEY = 'TEST_KEY';
+        delete process.env.NVIDIA_API_KEY;
+        const modelsTried = [];
+
+        visionHandler._setTestHooksForTests({
+            budget: { overallTimeoutMs: 500, geminiPrimaryTimeoutMs: 200, nvidiaPrimaryTimeoutMs: 200, fallbackMaxTimeoutMs: 200, minRemainingMs: 20 },
+            geminiClientFactory: () => ({
+                models: {
+                    generateContent: async ({ model }) => {
+                        modelsTried.push(model);
+                        throw new Error('503 Service Unavailable');
+                    }
+                }
+            })
+        });
+
+        const { req, res } = createReqRes('POST', { image: sampleImage, mode: 'scene', preferProvider: 'gemini' });
+        await visionHandler(req, res);
+        assert.deepEqual(modelsTried, ['gemini-3.5-flash', 'gemini-3.5-flash-lite']);
+        assert.equal(res.statusCode, 502);
+        assert.equal(res.body.success, false);
+        assert.equal(res.body.description, undefined);
+    });
+});
+
+test('Live Gemini Intent + Vision Classification (Runs only when GEMINI_API_KEY env var is set)', {
     skip: !process.env.GEMINI_API_KEY
 }, async () => {
     voiceIntentHandler._setClientFactoryForTests(null);
     _resetSecurityStateForTests();
     const cases = [
-        { transcript: 'Can you tell me what medicine is in front of me?', language: 'en', expectedModule: 'vision_aid' },
-        { transcript: 'నా ముందు ఎవరు ఉన్నారు?', language: 'te', expectedModule: 'object_detection' },
-        { transcript: 'मुझे बहुत अंधेरा लग रहा है कुछ दिख नहीं रहा', language: 'hi', expectedModule: 'night_vision' }
+        { transcript: 'What does my surroundings look like?', language: 'en', expectedIntents: ['describe_scene', 'visual_question'] },
+        { transcript: 'నా ముందు ఎంతమంది ఉన్నారు?', language: 'te', expectedIntents: ['visual_question', 'count_objects', 'queue_analysis'], expectedLang: 'te' },
+        { transcript: 'मेरे सामने जो लिखा है वह पढ़ो।', language: 'hi', expectedIntents: ['read_text', 'visual_question'], expectedLang: 'hi' }
     ];
 
     for (const c of cases) {
@@ -716,6 +1661,26 @@ test('Live Gemini Intent Classification (Runs only when GEMINI_API_KEY env var i
         await voiceIntentHandler(req, res);
         assert.equal(res.statusCode, 200);
         assert.equal(res.body.success, true);
-        assert.equal(res.body.intent.module, c.expectedModule);
+        assert.ok(c.expectedIntents.includes(res.body.intent.intent), `Unexpected intent ${res.body.intent.intent} for ${c.transcript}`);
+        if (c.expectedLang) {
+            assert.equal(res.body.intent.detectedLanguage, c.expectedLang);
+        }
     }
+
+    // Live Gemini Vision check with real image
+    const visionHandler = require('../api/vision.js');
+    const imgPath = path.join(__dirname, '..', 'assets', 'img', 'live-view-pathway.jpg');
+    const imgBase64 = fs.readFileSync(imgPath).toString('base64');
+    const vReqRes = createReqRes('POST', {
+        image: `data:image/jpeg;base64,${imgBase64}`,
+        mode: 'scene',
+        customPrompt: 'What does this pathway look like? Answer concisely.',
+        language: 'en',
+        preferProvider: 'gemini'
+    });
+    await visionHandler(vReqRes.req, vReqRes.res);
+    assert.equal(vReqRes.res.statusCode, 200);
+    assert.equal(vReqRes.res.body.success, true);
+    assert.equal(vReqRes.res.body.provider, 'gemini');
+    assert.ok(vReqRes.res.body.description.length > 10);
 });
