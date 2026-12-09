@@ -1,11 +1,11 @@
 :root {
-    --primary: #00E676;
-    --primary-glow: rgba(0, 230, 118, 0.4);
-    --bg: #0b1120;
-    --card-bg: rgba(255, 255, 255, 0.05);
-    --glass-border: rgba(255, 255, 255, 0.1);
-    --text: #e2e8f0;
-    --text-dim: #94a3b8;
+    --primary: #ff7a70;
+    --primary-glow: rgba(255, 42, 47, 0.42);
+    --bg: #050001;
+    --card-bg: rgba(24, 4, 8, 0.78);
+    --glass-border: rgba(255, 42, 47, 0.24);
+    --text: #f6e4e0;
+    --text-dim: #b49290;
 }
 
 * {
@@ -29,14 +29,14 @@ body {
     width: 95%;
     max-width: 1200px;
     height: 90vh;
-    background: rgba(15, 23, 42, 0.8);
+    background: rgba(12, 2, 5, 0.88);
     backdrop-filter: blur(20px);
     border: 1px solid var(--glass-border);
     border-radius: 24px;
     display: flex;
     flex-direction: column;
     padding: 30px;
-    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.75);
     position: relative;
     overflow: hidden;
 }
@@ -263,9 +263,9 @@ footer {
 }
 
 .object-tag {
-    background: rgba(0, 230, 118, 0.1);
-    border: 1px solid rgba(0, 230, 118, 0.3);
-    color: var(--primary);
+    background: rgba(255, 42, 47, 0.12);
+    border: 1px solid rgba(255, 42, 47, 0.35);
+    color: #ffd9d3;
     padding: 6px 12px;
     border-radius: 6px;
     font-size: 0.85rem;
@@ -307,9 +307,9 @@ footer {
 .loader {
     width: 60px;
     height: 60px;
-    border: 3px solid rgba(0, 230, 118, 0.2);
+    border: 3px solid rgba(255, 42, 47, 0.22);
     border-radius: 50%;
-    border-top-color: var(--primary);
+    border-top-color: #ff2a2f;
     animation: spin 1s ease-in-out infinite;
     margin-bottom: 20px;
 }
@@ -325,9 +325,9 @@ footer {
 
 /* Scene Intelligence & Multimodal Vision Card */
 .ai-inspect-card {
-    background: linear-gradient(135deg, rgba(0, 242, 254, 0.08), rgba(0, 230, 118, 0.06));
-    border: 1px solid rgba(0, 242, 254, 0.25);
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+    background: linear-gradient(135deg, rgba(28, 3, 6, 0.72), rgba(255, 42, 47, 0.1));
+    border: 1px solid rgba(255, 42, 47, 0.32);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
 }
 
 .ai-header {
@@ -341,9 +341,9 @@ footer {
     font-size: 0.65rem;
     font-weight: 800;
     letter-spacing: 1.5px;
-    background: rgba(0, 242, 254, 0.15);
-    color: #00F2FE;
-    border: 1px solid rgba(0, 242, 254, 0.35);
+    background: rgba(255, 42, 47, 0.16);
+    color: #ffd9d3;
+    border: 1px solid rgba(255, 42, 47, 0.4);
     padding: 3px 8px;
     border-radius: 100px;
 }
@@ -352,9 +352,9 @@ footer {
     width: 100%;
     padding: 12px 18px;
     border-radius: 10px;
-    border: 1px solid #00F2FE;
-    background: linear-gradient(135deg, rgba(0, 242, 254, 0.2), rgba(0, 230, 118, 0.2));
-    color: #ffffff;
+    border: 1px solid #ff2a2f;
+    background: linear-gradient(135deg, rgba(255, 42, 47, 0.28), rgba(107, 0, 8, 0.55));
+    color: #f6e4e0;
     font-size: 0.85rem;
     font-weight: 700;
     letter-spacing: 1px;
@@ -364,13 +364,13 @@ footer {
     justify-content: center;
     gap: 8px;
     transition: all 0.25s ease;
-    box-shadow: 0 4px 15px rgba(0, 242, 254, 0.2);
+    box-shadow: 0 4px 15px rgba(255, 42, 47, 0.25);
 }
 
 .inspect-btn:hover:not(:disabled) {
-    background: linear-gradient(135deg, rgba(0, 242, 254, 0.35), rgba(0, 230, 118, 0.35));
+    background: linear-gradient(135deg, rgba(255, 42, 47, 0.45), rgba(165, 13, 21, 0.7));
     transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(0, 242, 254, 0.35);
+    box-shadow: 0 6px 22px rgba(255, 42, 47, 0.42);
 }
 
 .inspect-btn:disabled {
@@ -394,13 +394,13 @@ footer {
     bottom: 16px;
     left: 16px;
     right: 16px;
-    background: rgba(10, 15, 29, 0.94);
+    background: rgba(12, 2, 5, 0.95);
     backdrop-filter: blur(25px);
-    border: 1px solid rgba(0, 242, 254, 0.4);
+    border: 1px solid rgba(255, 42, 47, 0.45);
     border-radius: 14px;
     padding: 16px 20px;
     z-index: 25;
-    box-shadow: 0 10px 35px rgba(0, 0, 0, 0.6);
+    box-shadow: 0 10px 35px rgba(0, 0, 0, 0.75);
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -430,15 +430,15 @@ footer {
     font-size: 0.72rem;
     font-weight: 800;
     letter-spacing: 1.5px;
-    color: #00F2FE;
+    color: #ffd9d3;
 }
 
 .pulse-dot {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: #00F2FE;
-    box-shadow: 0 0 10px #00F2FE;
+    background: #ff2a2f;
+    box-shadow: 0 0 10px #ff2a2f;
     animation: pulseGlow 1.8s infinite;
 }
 

@@ -86,42 +86,78 @@
     <!-- Return Button -->
     <a id="returnBtn" href="../index.html">Return</a>
 
+    <!-- SHARED LANGUAGE & SPEECH SERVICE -->
+    <script src="../assets/js/argus-shared.js"></script>
+
     <!-- MAIN LOGIC FILE -->
     <script src="app.js"></script>
 
-    <!-- VOICE COMMAND HANDLER FOR 'RETURN' -->
+    <!-- MULTILINGUAL VOICE COMMAND HANDLER FOR 'RETURN' -->
     <script>
         (() => {
             const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
             if (!SpeechRecognition) {
-                console.warn("Speech Recognition not supported.");
-                return;
+                return; // SpeechRecognition unavailable (e.g. Firefox); Return link remains accessible
             }
 
             const recognition = new SpeechRecognition();
+            const shared = window.ArgusShared;
+            const getRecLang = () => (shared && shared.language)
+                ? shared.language.getRecognitionLang(shared.language.getSaved())
+                : 'en-IN';
+
             recognition.continuous = true;
             recognition.interimResults = false;
-            recognition.lang = "en-US";
+            recognition.lang = getRecLang();
+
+            let fatalError = false;
+            let stopped = false;
+            let restartTimer = null;
+
+            const exitPattern = /\b(return|go back|exit|exit mode)\b|(తిరిగి\s*వెళ్ళు|వెనక్కి\s*వెళ్ళు|వెనక్కి|బయటకు|వాపస్|वापस\s*जाओ|वापस|बाहर\s*निकलो)/i;
 
             recognition.onresult = (e) => {
                 const text = e.results[e.results.length - 1][0].transcript.toLowerCase();
-                console.log("🎤 Transcript:", text);
-
-                if (text.includes("return") ||
-                    text.includes("go back") ||
-                    text.includes("exit") ||
-                    text.includes("exit mode")) {
+                if (exitPattern.test(text)) {
+                    stopped = true;
                     window.location.href = "../index.html";
                 }
             };
 
-            recognition.onend = () => {
-                try { recognition.start(); } catch (e) { }
+            recognition.onerror = (e) => {
+                const err = e && e.error;
+                if (err === 'not-allowed' || err === 'permission-denied' || err === 'service-not-allowed' || err === 'audio-capture') {
+                    fatalError = true;
+                }
             };
 
-            try { recognition.start(); } catch (e) {
-                console.warn("Speech recognition failed to start.");
+            recognition.onend = () => {
+                if (stopped || fatalError || document.hidden) return;
+                if (restartTimer) clearTimeout(restartTimer);
+                restartTimer = setTimeout(() => {
+                    restartTimer = null;
+                    if (!stopped && !fatalError && !document.hidden) {
+                        try {
+                            recognition.lang = getRecLang();
+                            recognition.start();
+                        } catch (e) {}
+                    }
+                }, 250);
+            };
+
+            if (shared && shared.language) {
+                shared.language.subscribe(() => {
+                    recognition.lang = getRecLang();
+                });
             }
+
+            window.addEventListener('beforeunload', () => {
+                stopped = true;
+                if (restartTimer) clearTimeout(restartTimer);
+                try { recognition.abort(); } catch (e) {}
+            });
+
+            try { recognition.start(); } catch (e) {}
         })();
     </script>
 

@@ -6,34 +6,64 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Argus.AI — Your AI vision companion</title>
     
-    <!-- Typography: Space Grotesk, Inter, IBM Plex Mono, Noto Sans Telugu, Noto Sans Devanagari -->
+    <!-- Typography: Cormorant Garamond, Jost, Space Grotesk, Inter, IBM Plex Mono, Noto Sans Telugu, Noto Sans Devanagari -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Telugu:wght@400;500;600;700&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,500;1,300&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700;800&family=Jost:wght@300;400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Telugu:wght@400;500;600;700&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Argus Intro Stage & GPU Morph Styles -->
+    <link rel="stylesheet" href="assets/css/intro-stage.css">
 
     <!-- Argus Voice Profile Onboarding Styles -->
     <link rel="stylesheet" href="assets/css/profile-setup.css">
 
-    <!-- Argus Single-Page Companion Interface Styles (Approved Reference) -->
+    <!-- Argus Single-Page Companion Interface Styles (Obsidian & Crimson) -->
     <link rel="stylesheet" href="assets/css/companion-ui.css">
     <link rel="stylesheet" href="assets/css/sos-modal.css">
+    <script>
+      (function () {
+        try {
+          var s = String(window.location.search || '');
+          var h = String(window.location.hash || '');
+          var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if (!reduced && s.indexOf('nointro=1') === -1 && h !== '#dashboard') {
+            document.documentElement.classList.add('intro-active');
+          }
+        } catch (e) {}
+      })();
+    </script>
 </head>
 
 <body class="companion-mode">
 
-    <!-- MASTER COMPANION WRAPPER (MATCHING APPROVED REFERENCE DESKTOP DASHBOARD) -->
+    <!-- OPENING OBSIDIAN-CRIMSON INTRO & EYE-TO-ARGUS MORPH STAGE -->
+    <section id="argus-intro-stage" class="argus-intro-stage" aria-label="Argus AI Opening Experience">
+        <button type="button" id="btn-skip-intro" class="btn-skip-intro" aria-label="Skip intro and enter Argus dashboard">Skip Intro →</button>
+        <p id="argus-intro-welcome" class="argus-intro-welcome">Welcome to my world</p>
+        <div id="argus-intro-eyes" class="argus-intro-eyes" aria-hidden="true"></div>
+        <div id="argus-intro-brand-group" class="argus-intro-brand-group">
+            <h2 id="argus-intro-title" class="argus-intro-title">ARGUS AI</h2>
+            <p id="argus-intro-tag" class="argus-intro-tag">The hundred eyes that never sleep</p>
+        </div>
+        <button id="argus-intro-hint" class="argus-intro-hint" type="button" aria-label="Scroll or press to enter Argus dashboard">
+            <span id="argus-intro-hint-text">SCROLL</span>
+            <i></i>
+        </button>
+    </section>
+
+    <!-- MASTER COMPANION WRAPPER -->
     <div class="companion-wrapper">
 
-        <!-- 1. COMPACT HEADER MATCHING APPROVED REFERENCE -->
+        <!-- 1. COMPACT HEADER -->
         <header class="companion-header" role="banner">
             <div class="companion-brand-group">
                 <a href="/" class="companion-brand-logo" aria-label="Argus.AI Home">
                     <svg class="argus-eye-logo-svg" viewBox="0 0 36 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                        <!-- Stylised Cyan Argus Eye matching Reference -->
-                        <ellipse cx="18" cy="14" rx="17" ry="12" stroke="#0B192C" stroke-width="2.5" fill="#FFFFFF"/>
-                        <circle cx="18" cy="14" r="8" fill="#00D2D3"/>
-                        <circle cx="18" cy="14" r="4.5" fill="#0B192C"/>
-                        <circle cx="19.5" cy="12.5" r="1.5" fill="#FFFFFF"/>
+                        <!-- Stylised Crimson Argus Eye matching Intro Signature -->
+                        <ellipse cx="18" cy="14" rx="17" ry="12" stroke="#ff7a70" stroke-width="2" fill="#0d0204"/>
+                        <circle cx="18" cy="14" r="8" fill="#ff2a2f"/>
+                        <circle cx="18" cy="14" r="4" fill="#050001"/>
+                        <circle cx="19.8" cy="12.2" r="1.6" fill="#ffd9d3"/>
                     </svg>
                     <span class="companion-wordmark">Argus.AI</span>
                 </a>
@@ -73,10 +103,10 @@
         <main role="main">
             <section class="companion-hero-section" id="companion-robot-stage" aria-label="Argus AI Assistant Stage">
                 
-                <!-- Hero Left: Interactive 3D White Robot with Glowing Cyan Eyes & Soft Cyan Aura -->
+                <!-- Hero Left: Interactive Obsidian-Crimson 3D Robot -->
                 <div class="hero-col-robot" id="interactive-3d-robot-container">
                     <div class="robot-ambient-glow" aria-hidden="true"></div>
-                    <img src="assets/img/argus-3d-cyan-robot.png" alt="Friendly Argus 3D robot companion with glowing cyan eyes and waving hand" class="robot-3d-companion-img" width="260" height="260">
+                    <img src="assets/img/argus-3d-cyan-robot.png" loading="lazy" decoding="async" alt="Argus 3D crimson vision companion" class="robot-3d-companion-img" width="260" height="260">
                 </div>
 
                 <!-- Hero Center: Greeting, Prominent Tap to Speak Button & Ready Indicator -->
@@ -99,7 +129,7 @@
                         <!-- Ready Microphone Status Pill (Clickable for Hands-Free mode) -->
                         <button type="button" class="status-indicator-pill" id="btn-wake-toggle" aria-pressed="false" aria-label="Toggle Hands-Free Hey Argus listening mode">
                             <span class="status-indicator-dot" aria-hidden="true"></span>
-                            <span class="status-indicator-text" id="companion-status-text">Ready</span>
+                            <span class="status-indicator-text" id="companion-status-text" role="status" aria-live="polite">Ready</span>
                             <span id="wake-toggle-label" class="sr-only">Hands-Free: Tap to Enable "Hey Argus"</span>
                             <div class="compact-audio-waveform" id="companion-robot-status" aria-hidden="true" style="display: none;">
                                 <span class="compact-wave-bar"></span>
@@ -120,7 +150,7 @@
                 <div class="hero-col-vision">
                     <div class="vision-assistant-card">
                         <div class="vision-assistant-icon-badge" aria-hidden="true">
-                            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#0077FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#ffd9d3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
                                 <circle cx="12" cy="13" r="4"/>
                             </svg>
@@ -261,6 +291,9 @@
                     </svg>
                     <span>Settings</span>
                 </button>
+                <button type="button" id="btn-replay-intro" class="footer-item footer-link-btn" aria-label="Replay Argus Intro Animation">
+                    <span>Replay Intro</span>
+                </button>
             </div>
         </footer>
 
@@ -323,7 +356,7 @@
                     <button type="button" class="sos-btn-secondary" onclick="openContactSetupModal(true)">Edit</button>
                 </div>
 
-                <div id="sos-mode-pill" style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 700; padding: 4px 10px; border-radius: 12px; background: rgba(0, 242, 254, 0.15); color: #00F2FE; margin-bottom: 12px;">
+                <div id="sos-mode-pill" style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 700; padding: 4px 10px; border-radius: 12px; background: rgba(255, 42, 47, 0.16); color: #ffd9d3; border: 1px solid rgba(255, 42, 47, 0.35); margin-bottom: 12px;">
                     🧪 Test Mode Active (Safe Simulation)
                 </div>
 
@@ -364,6 +397,12 @@
             </div>
         </div>
     </div>
+
+    <!-- Shared Language, Speech & Capability Service -->
+    <script src="assets/js/argus-shared.js"></script>
+
+    <!-- Intro Stage & GPU Scroll Morph Controller -->
+    <script src="assets/js/intro-morph-controller.js"></script>
 
     <!-- JAVASCRIPT CONTROLLERS -->
     <script src="assets/js/sos-controller.js"></script>

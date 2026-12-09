@@ -69,8 +69,61 @@ const RELEVANT_OBSTACLES = new Set([
     'dog', 'cat', 'tv', 'laptop'
 ]);
 
+// Shared Language & Speech helpers (zero external dependencies)
+const nvShared = (typeof window !== 'undefined' && window.ArgusShared) ? window.ArgusShared : null;
+function getActiveLang() {
+    if (nvShared && nvShared.language) return nvShared.language.getSaved();
+    try {
+        const saved = localStorage.getItem('argus_language_preference');
+        return (saved === 'te' || saved === 'hi') ? saved : 'en';
+    } catch (e) {
+        return 'en';
+    }
+}
+function nvT(key, fallback, vars = {}) {
+    const lang = getActiveLang();
+    if (nvShared && nvShared.i18n) {
+        const val = nvShared.i18n.t(key, lang, vars);
+        if (val) return val;
+    }
+    return String(fallback || '').replace(/\{([a-zA-Z0-9_]+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : ''));
+}
+function translateObstacle(cls) {
+    if (nvShared && nvShared.i18n) {
+        return nvShared.i18n.translateObjectLabel(cls, getActiveLang());
+    }
+    return cls;
+}
+function applyNightVisionLocalization() {
+    const returnBtn = document.getElementById('return-btn');
+    if (returnBtn) returnBtn.textContent = nvT('pg_back', '← BACK TO ARGUS HUB');
+    const cautionNote = document.getElementById('caution-note');
+    if (cautionNote) cautionNote.textContent = nvT('pg_caution', 'Assists with visible obstacles. Use mobility cane for steps & drop-offs.');
+    if (startBtn) startBtn.textContent = nvT('pg_start', 'Start Guidance');
+    if (stopBtn) stopBtn.textContent = nvT('pg_stop', 'Stop');
+    if (loadingOverlay) {
+        const h1 = loadingOverlay.querySelector && loadingOverlay.querySelector('h1');
+        const p = loadingOverlay.querySelector && loadingOverlay.querySelector('p');
+        if (h1) h1.textContent = nvT('pg_loading_title', 'Loading PathGuide AI...');
+        if (p) p.textContent = nvT('pg_loading_sub', 'Initializing neural obstacle detector & vision enhancement...');
+    }
+    if (voiceToggle && voiceToggle.parentElement) {
+        const span = voiceToggle.parentElement.querySelector('span');
+        if (span) span.textContent = nvT('pg_voice_label', 'Voice Guidance');
+    }
+    const nvGroup = document.getElementById('nv-mode-group');
+    if (nvGroup) {
+        const labelSpan = nvGroup.querySelector('span');
+        if (labelSpan) labelSpan.textContent = nvT('pg_nv_label', '🌙 Night Vision:');
+    }
+}
+
 // 1. Model & Vision Engine Initialization
 async function initVisionEngine() {
+    applyNightVisionLocalization();
+    if (nvShared && nvShared.language) {
+        nvShared.language.subscribe(() => applyNightVisionLocalization());
+    }
     try {
         console.log("Loading TensorFlow COCO-SSD Obstacle Detection Model...");
         if (typeof cocoSsd !== 'undefined') {
@@ -80,11 +133,11 @@ async function initVisionEngine() {
             throw new Error("COCO-SSD library not available");
         }
 
-        finishLoading("PathGuide Pro Ready (AI Obstacle Vision)");
+        finishLoading(nvT('pg_ready', "PathGuide Pro Ready (AI Obstacle Vision)"));
 
     } catch (err) {
         console.error("Neural model loading failed:", err);
-        finishLoading("Detector Load Error - Check connection", true);
+        finishLoading(nvT('pg_load_err', "Detector Load Error - Check connection"), true);
     }
 }
 
@@ -102,7 +155,7 @@ function finishLoading(msg, isError = false) {
     }
 }
 
-// 2. Real-Time Speech Dispatcher
+// 2. Real-Time Speech Dispatcher (Language & Voice Aware)
 function speakGuidance(command, priority = false) {
     if (!synth || !voiceToggle || !voiceToggle.checked) return;
     const now = Date.now();
@@ -111,7 +164,25 @@ function speakGuidance(command, priority = false) {
         return;
     }
 
-    const cleanText = command.replace(/[*#_~`]/g, '');
+    if (nvShared && nvShared.speech && typeof nvShared.speech.speak === 'function') {
+        const started = nvShared.speech.speak(command, {
+            lang: getActiveLang(),
+            rate: 1.0,
+            pitch: 1.0,
+            volume: 1.0,
+            priority,
+            utteranceGlobalKey: '_pathGuideUtterance',
+            onEnd: () => { lastSpokenTime = Date.now(); },
+            onError: () => { lastSpokenTime = Date.now(); }
+        });
+        if (started) {
+            lastSpokenTime = now;
+            lastSpokenCommand = command;
+        }
+        return;
+    }
+
+    const cleanText = String(command || '').replace(/[*#_~`]/g, '');
     const doSpeak = () => {
         const utterance = new SpeechSynthesisUtterance(cleanText);
         utterance.rate = 1.05;
@@ -156,7 +227,7 @@ async function startCamera() {
     try {
         if (isCameraRunning && stream) return;
 
-        statusMsg.innerText = "Requesting live camera feed...";
+        statusMsg.innerText = nvT('pg_cam_req', "Requesting live camera feed...");
         statusMsg.style.color = "#00F2FE";
 
         const constraints = {
@@ -195,16 +266,16 @@ async function startCamera() {
 
         startBtn.style.display = 'none';
         stopBtn.style.display = 'block';
-        statusMsg.innerText = "PathGuide Active — Scanning Obstacles";
+        statusMsg.innerText = nvT('pg_cam_active', "PathGuide Active — Scanning Obstacles");
         statusMsg.style.color = "#00E676";
-        speakGuidance("PathGuide online. Monitoring walking path for obstacles.", true);
+        speakGuidance(nvT('pg_online', "PathGuide online. Monitoring walking path for obstacles."), true);
 
         requestAnimationFrame(processLiveFrame);
 
     } catch (err) {
         console.error("Camera access error:", err);
-        let errorMsg = "Camera access denied. Please grant camera permission.";
-        if (err.name === 'NotFoundError') errorMsg = "No camera hardware detected.";
+        let errorMsg = nvT('pg_cam_denied', "Camera access denied. Please grant camera permission.");
+        if (err.name === 'NotFoundError') errorMsg = nvT('pg_cam_not_found', "No camera hardware detected.");
         statusMsg.innerText = errorMsg;
         statusMsg.style.color = "#FF1744";
         speakGuidance(errorMsg, true);
@@ -232,7 +303,7 @@ function stopCamera() {
 
     startBtn.style.display = 'block';
     stopBtn.style.display = 'none';
-    statusMsg.innerText = "Guidance Paused";
+    statusMsg.innerText = nvT('pg_paused', "Guidance Paused");
     statusMsg.style.color = "#ffffff";
     if (nightVisionIndicator) nightVisionIndicator.style.display = 'none';
 }
@@ -430,8 +501,8 @@ function evaluateGuidanceDecision(w, h) {
         navState.status = 'uncertain';
         navState.recommendedAction = 'MOVE CAUTIOUSLY';
         navState.primaryHazard = null;
-        updateStatusDisplay("Near Darkness — Sensor signal insufficient. Move cautiously.", "#FF1744");
-        speakGuidance("Scene in near darkness. Visual detection unreliable. Use mobility cane.", true);
+        updateStatusDisplay(nvT('pg_near_darkness_status', "Near Darkness — Sensor signal insufficient. Move cautiously."), "#FF1744");
+        speakGuidance(nvT('pg_near_darkness_speech', "Scene in near darkness. Visual detection unreliable. Use mobility cane."), true);
         return;
     }
 
@@ -442,10 +513,10 @@ function evaluateGuidanceDecision(w, h) {
         navState.primaryHazard = centerNearOrMid;
         navState.recommendedAction = 'STOP / CHECK AHEAD';
 
-        const cls = centerNearOrMid.class.toUpperCase();
+        const itemLabel = translateObstacle(centerNearOrMid.class);
         const prox = centerNearOrMid.proximity;
-        updateStatusDisplay(`STOP — ${cls} Directly Ahead [${prox}]`, "#FF1744");
-        speakGuidance(`Stop. ${centerNearOrMid.class} directly ahead. Check path before stepping.`, true);
+        updateStatusDisplay(nvT('pg_stop_status', `STOP — ${centerNearOrMid.class.toUpperCase()} Directly Ahead [${prox}]`, { item: itemLabel, prox }), "#FF1744");
+        speakGuidance(nvT('pg_stop_speech', `Stop. ${centerNearOrMid.class} directly ahead. Check path before stepping.`, { item: itemLabel }), true);
         return;
     }
 
@@ -459,9 +530,9 @@ function evaluateGuidanceDecision(w, h) {
         navState.primaryHazard = leftNear;
         navState.recommendedAction = 'CAUTION LEFT';
 
-        const cls = leftNear.class.toUpperCase();
-        updateStatusDisplay(`Caution — ${cls} on Left`, "#FF9100");
-        speakGuidance(`Caution. ${leftNear.class} on your left.`);
+        const itemLabel = translateObstacle(leftNear.class);
+        updateStatusDisplay(nvT('pg_caution_left_status', `Caution — ${leftNear.class.toUpperCase()} on Left`, { item: itemLabel }), "#FF9100");
+        speakGuidance(nvT('pg_caution_left_speech', `Caution. ${leftNear.class} on your left.`, { item: itemLabel }));
         return;
     }
 
@@ -470,17 +541,17 @@ function evaluateGuidanceDecision(w, h) {
         navState.primaryHazard = rightNear;
         navState.recommendedAction = 'CAUTION RIGHT';
 
-        const cls = rightNear.class.toUpperCase();
-        updateStatusDisplay(`Caution — ${cls} on Right`, "#FF9100");
-        speakGuidance(`Caution. ${rightNear.class} on your right.`);
+        const itemLabel = translateObstacle(rightNear.class);
+        updateStatusDisplay(nvT('pg_caution_right_status', `Caution — ${rightNear.class.toUpperCase()} on Right`, { item: itemLabel }), "#FF9100");
+        speakGuidance(nvT('pg_caution_right_speech', `Caution. ${rightNear.class} on your right.`, { item: itemLabel }));
         return;
     }
 
     if (leftNear && rightNear) {
         navState.status = 'stop';
         navState.recommendedAction = 'NARROW PASSAGE';
-        updateStatusDisplay("Narrow Passage — Obstacles on Both Sides", "#FF1744");
-        speakGuidance("Narrow passage. Obstacles on both left and right. Proceed with caution.", true);
+        updateStatusDisplay(nvT('pg_narrow_status', "Narrow Passage — Obstacles on Both Sides"), "#FF1744");
+        speakGuidance(nvT('pg_narrow_speech', "Narrow passage. Obstacles on both left and right. Proceed with caution."), true);
         return;
     }
 
@@ -488,8 +559,8 @@ function evaluateGuidanceDecision(w, h) {
     navState.status = 'open_path';
     navState.primaryHazard = null;
     navState.recommendedAction = 'PROCEED WITH CAUTION';
-    updateStatusDisplay("Possible Open Path (Move Cautiously)", "#00E676");
-    speakGuidance("Possible open path ahead. Move cautiously.");
+    updateStatusDisplay(nvT('pg_open_status', "Possible Open Path (Move Cautiously)"), "#00E676");
+    speakGuidance(nvT('pg_open_speech', "Possible open path ahead. Move cautiously."));
 }
 
 function updateStatusDisplay(text, color) {

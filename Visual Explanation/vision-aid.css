@@ -1,12 +1,12 @@
 :root {
-    --primary: #00E676;
-    --primary-bg: #0b1120;
-    --card-bg: rgba(255, 255, 255, 0.04);
-    --card-border: rgba(255, 255, 255, 0.1);
-    --text-main: #ffffff;
-    --text-sub: #94a3b8;
-    --accent-cyan: #00F2FE;
-    --accent-purple: #A78BFA;
+    --primary: #ff7a70;
+    --primary-bg: #050001;
+    --card-bg: rgba(24, 4, 8, 0.72);
+    --card-border: rgba(255, 42, 47, 0.24);
+    --text-main: #f6e4e0;
+    --text-sub: #b49290;
+    --accent-cyan: #ff2a2f;
+    --accent-purple: #ff9a8a;
     --accent-warning: #FFD600;
     --accent-danger: #FF1744;
 }
@@ -31,7 +31,7 @@ body {
 .navbar {
     width: 100%;
     padding: 14px 20px;
-    background: rgba(10, 15, 25, 0.9);
+    background: rgba(12, 2, 5, 0.92);
     backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--card-border);
     position: sticky;
@@ -43,9 +43,9 @@ body {
 }
 
 .btn-hub {
-    color: white;
+    color: #f6e4e0;
     text-decoration: none;
-    background: rgba(0, 242, 254, 0.15);
+    background: rgba(255, 42, 47, 0.16);
     padding: 8px 16px;
     border-radius: 20px;
     font-size: 12px;
@@ -58,7 +58,7 @@ body {
 }
 
 .btn-hub:hover {
-    background: rgba(0, 242, 254, 0.3);
+    background: rgba(255, 42, 47, 0.32);
     transform: translateY(-1px);
 }
 
@@ -161,9 +161,9 @@ h1 span {
 }
 
 .source-btn.active {
-    background: rgba(0, 242, 254, 0.15);
+    background: rgba(255, 42, 47, 0.18);
     border-color: var(--accent-cyan);
-    color: var(--accent-cyan);
+    color: #ffd9d3;
 }
 
 .camera-wrapper {
@@ -222,13 +222,13 @@ h1 span {
     position: absolute;
     bottom: 14px;
     left: 14px;
-    background: rgba(0, 0, 0, 0.78);
+    background: rgba(5, 0, 1, 0.82);
     backdrop-filter: blur(8px);
     padding: 6px 14px;
     border-radius: 30px;
     font-size: 0.8rem;
-    color: var(--primary);
-    border: 1px solid rgba(0, 230, 118, 0.3);
+    color: #ffd9d3;
+    border: 1px solid rgba(255, 42, 47, 0.38);
     display: flex;
     align-items: center;
     gap: 8px;
@@ -282,10 +282,10 @@ h1 span {
 }
 
 .mode-btn.active {
-    background: rgba(0, 230, 118, 0.1);
-    border-color: var(--primary);
-    color: var(--primary);
-    box-shadow: 0 0 20px rgba(0, 230, 118, 0.15);
+    background: rgba(255, 42, 47, 0.14);
+    border-color: var(--accent-cyan);
+    color: #ffd9d3;
+    box-shadow: 0 0 22px rgba(255, 42, 47, 0.2);
 }
 
 .mode-btn .icon {
@@ -362,16 +362,16 @@ h1 span {
 
 .scan-btn {
     width: 100%;
-    background: linear-gradient(135deg, #00E676, #00B0FF);
-    color: #000;
+    background: linear-gradient(135deg, #ff2a2f, #7a0a10);
+    color: #f6e4e0;
     font-family: 'Outfit', sans-serif;
     font-size: 1.15rem;
     font-weight: 800;
     padding: 16px;
-    border: none;
+    border: 1px solid rgba(255, 217, 211, 0.25);
     border-radius: 16px;
     cursor: pointer;
-    box-shadow: 0 10px 30px rgba(0, 230, 118, 0.3);
+    box-shadow: 0 10px 30px rgba(255, 42, 47, 0.34);
     transition: all 0.3s ease;
     letter-spacing: 1px;
     display: flex;
@@ -382,7 +382,7 @@ h1 span {
 
 .scan-btn:hover {
     transform: scale(1.015);
-    box-shadow: 0 15px 40px rgba(0, 230, 118, 0.5);
+    box-shadow: 0 15px 40px rgba(255, 42, 47, 0.52);
 }
 
 .scan-btn:disabled {
@@ -423,8 +423,9 @@ h1 span {
 
 .ai-engine-tag {
     font-size: 0.72rem;
-    background: rgba(0, 242, 254, 0.15);
-    color: #00F2FE;
+    background: rgba(255, 42, 47, 0.16);
+    color: #ffd9d3;
+    border: 1px solid rgba(255, 42, 47, 0.32);
     padding: 4px 10px;
     border-radius: 12px;
     font-weight: 600;
@@ -455,9 +456,9 @@ h1 span {
 }
 
 .speak-btn {
-    background: rgba(0, 230, 118, 0.15);
-    border: 1px solid var(--primary);
-    color: var(--primary);
+    background: rgba(255, 42, 47, 0.16);
+    border: 1px solid var(--accent-cyan);
+    color: #ffd9d3;
     padding: 8px 16px;
     border-radius: 20px;
     cursor: pointer;
@@ -470,7 +471,7 @@ h1 span {
 }
 
 .speak-btn:hover {
-    background: rgba(0, 230, 118, 0.3);
+    background: rgba(255, 42, 47, 0.3);
 }
 
 @media (prefers-reduced-motion: reduce) {

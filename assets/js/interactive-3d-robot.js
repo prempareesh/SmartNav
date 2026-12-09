@@ -35,68 +35,111 @@
       // Mouse tracking bounds
       this.mouseX = 0;
       this.mouseY = 0;
+      this._rafId = null;
+      this._paused = Boolean(
+        typeof document !== 'undefined' &&
+        document.body &&
+        document.body.classList &&
+        document.body.classList.contains('intro-active')
+      );
+      this._boundMouseMove = null;
+      this._boundTouchMove = null;
+      this._boundVisibilityChange = null;
 
       this._initCanvas();
       this._bindEvents();
-      this._startLoop();
+      this._draw();
+      if (!this._paused) {
+        this._startLoop();
+      }
     }
 
     _initCanvas() {
-      // Clear container and inject Canvas with ambient glow
+      // Clear container and inject Canvas with obsidian-crimson ambient glow
       this.container.innerHTML = `
-        <div class="robot-interactive-wrapper" style="position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; cursor: pointer;" role="img" aria-label="Interactive 3D Argus robot companion. Responds to voice and touch.">
-          <div class="robot-ambient-glow" id="robot-3d-glow" aria-hidden="true" style="position: absolute; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgba(0, 242, 254, 0.28) 0%, rgba(94, 234, 212, 0.12) 45%, transparent 70%); filter: blur(24px); pointer-events: none; transition: background 0.4s ease;"></div>
+        <div class="robot-interactive-wrapper" id="robot-3d-wrapper" tabindex="0" role="button" aria-label="Argus assistant. Tap or press Enter to speak or stop." style="position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; cursor: pointer;">
+          <div class="robot-ambient-glow" id="robot-3d-glow" aria-hidden="true" style="position: absolute; width: 230px; height: 230px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 42, 47, 0.30) 0%, rgba(165, 13, 21, 0.14) 45%, transparent 72%); filter: blur(26px); pointer-events: none; transition: background 0.4s ease;"></div>
           <canvas id="robot-3d-canvas" width="${this.width * 2}" height="${this.height * 2}" style="width: ${this.width}px; height: ${this.height}px; display: block; z-index: 2;"></canvas>
         </div>
       `;
 
+      this.wrapper = document.getElementById('robot-3d-wrapper');
       this.canvas = document.getElementById('robot-3d-canvas');
-      this.ctx = this.canvas.getContext('2d');
+      this.ctx = this.canvas ? this.canvas.getContext('2d') : null;
       this.glowElem = document.getElementById('robot-3d-glow');
+    }
+
+    _activateCompanionTap() {
+      this.targetPitch = -0.2;
+      this.roll = (Math.random() > 0.5 ? 0.15 : -0.15);
+      setTimeout(() => {
+        this.targetPitch = 0;
+        this.roll = 0;
+      }, 350);
+
+      const companion = (typeof window !== 'undefined' && window.argusCompanion) ? window.argusCompanion : null;
+      if (!companion || this.state === 'processing') return;
+
+      if (typeof companion.handleTapToSpeak === 'function') {
+        companion.handleTapToSpeak();
+      } else if (typeof companion.handleTapToSpeakClick === 'function') {
+        companion.handleTapToSpeakClick();
+      }
     }
 
     _bindEvents() {
       // Track mouse/pointer to rotate head in 3D
-      window.addEventListener('mousemove', (e) => {
-        if (!this.canvas) return;
+      this._boundMouseMove = (e) => {
+        if (!this.canvas || typeof this.canvas.getBoundingClientRect !== 'function') return;
         const rect = this.canvas.getBoundingClientRect();
         const centerX = rect.left + rect.width / 2;
         const centerY = rect.top + rect.height / 2;
-        const dx = (e.clientX - centerX) / (window.innerWidth / 2);
-        const dy = (e.clientY - centerY) / (window.innerHeight / 2);
+        const dx = (e.clientX - centerX) / ((window.innerWidth || 1024) / 2);
+        const dy = (e.clientY - centerY) / ((window.innerHeight || 768) / 2);
 
         this.targetYaw = Math.max(-0.45, Math.min(0.45, dx * 0.55));
         this.targetPitch = Math.max(-0.28, Math.min(0.28, dy * 0.45));
-      });
+      };
+      window.addEventListener('mousemove', this._boundMouseMove);
 
       // Touch tracking on mobile
-      window.addEventListener('touchmove', (e) => {
-        if (!e.touches || e.touches.length === 0 || !this.canvas) return;
+      this._boundTouchMove = (e) => {
+        if (!e.touches || e.touches.length === 0 || !this.canvas || typeof this.canvas.getBoundingClientRect !== 'function') return;
         const touch = e.touches[0];
         const rect = this.canvas.getBoundingClientRect();
         const centerX = rect.left + rect.width / 2;
         const centerY = rect.top + rect.height / 2;
-        const dx = (touch.clientX - centerX) / (window.innerWidth / 2);
-        const dy = (touch.clientY - centerY) / (window.innerHeight / 2);
+        const dx = (touch.clientX - centerX) / ((window.innerWidth || 1024) / 2);
+        const dy = (touch.clientY - centerY) / ((window.innerHeight || 768) / 2);
 
         this.targetYaw = Math.max(-0.4, Math.min(0.4, dx * 0.5));
         this.targetPitch = Math.max(-0.25, Math.min(0.25, dy * 0.4));
-      }, { passive: true });
+      };
+      window.addEventListener('touchmove', this._boundTouchMove, { passive: true });
 
-      // Click/Tap reaction: triggers cheerful nod and triggers companion speech/listening if idle
-      if (this.canvas) {
-        this.canvas.addEventListener('click', () => {
-          this.targetPitch = -0.2;
-          this.roll = (Math.random() > 0.5 ? 0.15 : -0.15);
-          setTimeout(() => {
-            this.targetPitch = 0;
-            this.roll = 0;
-          }, 350);
+      // Visibility pause to eliminate off-tab GPU overhead
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        this._boundVisibilityChange = () => {
+          if (document.hidden) {
+            this._stopLoop();
+          } else if (!this._paused && this._rafId === null) {
+            this._startLoop();
+          }
+        };
+        document.addEventListener('visibilitychange', this._boundVisibilityChange);
+      }
 
-          if (window.argusCompanion && typeof window.argusCompanion.handleTapToSpeakClick === 'function') {
-            if (this.state === 'idle') {
-              window.argusCompanion.handleTapToSpeakClick();
-            }
+      // Click/Tap & Keyboard activation using the unified companion voice lifecycle
+      const targetEl = this.wrapper || this.canvas;
+      if (targetEl) {
+        targetEl.addEventListener('click', (e) => {
+          if (e && typeof e.preventDefault === 'function') e.preventDefault();
+          this._activateCompanionTap();
+        });
+        targetEl.addEventListener('keydown', (e) => {
+          if (e && (e.key === 'Enter' || e.key === ' ')) {
+            if (typeof e.preventDefault === 'function') e.preventDefault();
+            this._activateCompanionTap();
           }
         });
       }
@@ -105,30 +148,77 @@
     setState(newState, statusText = '') {
       this.state = newState;
       this._updateAura(newState);
+      if (this._paused) {
+        this._draw();
+      }
     }
 
     _updateAura(state) {
       if (!this.glowElem) return;
       if (state === 'listening' || state === 'listening-wake') {
-        this.glowElem.style.background = 'radial-gradient(circle, rgba(0, 242, 254, 0.45) 0%, rgba(0, 210, 255, 0.20) 50%, transparent 72%)';
+        this.glowElem.style.background = 'radial-gradient(circle, rgba(255, 59, 59, 0.48) 0%, rgba(255, 122, 112, 0.20) 50%, transparent 72%)';
       } else if (state === 'speaking') {
-        this.glowElem.style.background = 'radial-gradient(circle, rgba(94, 234, 212, 0.45) 0%, rgba(0, 242, 254, 0.22) 50%, transparent 72%)';
+        this.glowElem.style.background = 'radial-gradient(circle, rgba(255, 154, 138, 0.45) 0%, rgba(255, 42, 47, 0.22) 50%, transparent 72%)';
       } else if (state === 'processing') {
-        this.glowElem.style.background = 'radial-gradient(circle, rgba(14, 165, 233, 0.42) 0%, rgba(99, 102, 241, 0.22) 50%, transparent 72%)';
+        this.glowElem.style.background = 'radial-gradient(circle, rgba(255, 179, 71, 0.38) 0%, rgba(255, 42, 47, 0.22) 50%, transparent 72%)';
       } else if (state === 'error') {
-        this.glowElem.style.background = 'radial-gradient(circle, rgba(245, 158, 11, 0.38) 0%, rgba(239, 68, 68, 0.18) 50%, transparent 72%)';
+        this.glowElem.style.background = 'radial-gradient(circle, rgba(245, 158, 11, 0.42) 0%, rgba(239, 68, 68, 0.22) 50%, transparent 72%)';
       } else {
-        this.glowElem.style.background = 'radial-gradient(circle, rgba(0, 242, 254, 0.28) 0%, rgba(94, 234, 212, 0.12) 45%, transparent 70%)';
+        this.glowElem.style.background = 'radial-gradient(circle, rgba(255, 42, 47, 0.30) 0%, rgba(165, 13, 21, 0.14) 45%, transparent 72%)';
       }
     }
 
+    pause() {
+      this._paused = true;
+      this._stopLoop();
+    }
+
+    resume() {
+      if (!this._paused && this._rafId !== null) return;
+      this._paused = false;
+      if (typeof document === 'undefined' || !document.hidden) {
+        this._startLoop();
+      }
+    }
+
+    _stopLoop() {
+      if (this._rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(this._rafId);
+      }
+      this._rafId = null;
+    }
+
     _startLoop() {
+      if (this._paused || this._rafId !== null) return;
       const render = () => {
+        if (this._paused) {
+          this._rafId = null;
+          return;
+        }
         this._updatePhysics();
         this._draw();
-        requestAnimationFrame(render);
+        if (typeof requestAnimationFrame === 'function') {
+          this._rafId = requestAnimationFrame(render);
+        }
       };
-      requestAnimationFrame(render);
+      if (typeof requestAnimationFrame === 'function') {
+        this._rafId = requestAnimationFrame(render);
+      }
+    }
+
+    destroy() {
+      this._paused = true;
+      this._stopLoop();
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        if (this._boundMouseMove) window.removeEventListener('mousemove', this._boundMouseMove);
+        if (this._boundTouchMove) window.removeEventListener('touchmove', this._boundTouchMove);
+      }
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function' && this._boundVisibilityChange) {
+        document.removeEventListener('visibilitychange', this._boundVisibilityChange);
+      }
+      this._boundMouseMove = null;
+      this._boundTouchMove = null;
+      this._boundVisibilityChange = null;
     }
 
     _updatePhysics() {
@@ -198,23 +288,24 @@
       // 2. Soft Shadow beneath Robot
       const shadowW = Math.max(70, 96 - floatY * 2.5);
       const shadowGrad = ctx.createRadialGradient(cx, 245, 10, cx, 245, shadowW / 2);
-      shadowGrad.addColorStop(0, 'rgba(15, 23, 42, 0.18)');
+      shadowGrad.addColorStop(0, 'rgba(0, 0, 0, 0.65)');
+      shadowGrad.addColorStop(0.55, 'rgba(107, 0, 8, 0.24)');
       shadowGrad.addColorStop(1, 'transparent');
       ctx.fillStyle = shadowGrad;
       ctx.beginPath();
       ctx.ellipse(cx, 245, shadowW / 2, 9, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // 3. Antenna Rod & Glowing Situational Beacon
+      // 3. Antenna Rod & Glowing Crimson Situational Beacon
       this._drawAntenna(ctx, headX, headY, bodyTilt);
 
-      // 4. Head Shell (Pearl White with 3D Specular Shading)
+      // 4. Head Shell (Obsidian-Titanium with Crimson Specular Rim)
       this._drawHead(ctx, headX, headY, bodyTilt);
 
-      // 5. Visor Screen & Situational Eyes/Waveforms
+      // 5. Visor Screen & Situational Crimson Eyes/Waveforms
       this._drawVisor(ctx, headX, headY, bodyTilt);
 
-      // 6. Cute Floating Pearl-White Hands
+      // 6. Floating Obsidian-Titanium Hands
       this._drawHands(ctx, cx, cy, floatY);
 
       ctx.restore();
@@ -225,8 +316,8 @@
       ctx.translate(hx, hy);
       ctx.rotate((tilt * Math.PI) / 180);
 
-      // Antenna Rod
-      ctx.strokeStyle = '#94A3B8';
+      // Antenna Rod (Dark Gunmetal Rose)
+      ctx.strokeStyle = '#6B4C4E';
       ctx.lineWidth = 3;
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -234,7 +325,7 @@
       ctx.lineTo(0, -90);
       ctx.stroke();
 
-      // Top Beacon (Radiates energy pulse when listening)
+      // Top Beacon (Radiates crimson pulse when listening)
       const beaconRadius = (this.state === 'listening' || this.state === 'listening-wake')
         ? 6 + Math.sin(this.wavePulse) * 1.5
         : 5.5;
@@ -243,7 +334,7 @@
       if (this.state === 'listening' || this.state === 'listening-wake') {
         const ringRad = 9 + ((this.time * 25) % 18);
         const ringAlpha = Math.max(0, 1 - ringRad / 27);
-        ctx.strokeStyle = `rgba(0, 242, 254, ${ringAlpha})`;
+        ctx.strokeStyle = `rgba(255, 42, 47, ${ringAlpha})`;
         ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.arc(0, -92, ringRad, 0, Math.PI * 2);
@@ -257,14 +348,14 @@
         beaconGrad.addColorStop(0.6, '#F59E0B');
         beaconGrad.addColorStop(1, '#D97706');
       } else {
-        beaconGrad.addColorStop(0, '#A7F3D0');
-        beaconGrad.addColorStop(0.5, '#00F2FE');
-        beaconGrad.addColorStop(1, '#0284C7');
+        beaconGrad.addColorStop(0, '#FFD9D3');
+        beaconGrad.addColorStop(0.5, '#FF2A2F');
+        beaconGrad.addColorStop(1, '#6B0008');
       }
 
       ctx.fillStyle = beaconGrad;
-      ctx.shadowColor = (this.state === 'error') ? '#F59E0B' : '#00F2FE';
-      ctx.shadowBlur = (this.state === 'listening') ? 16 : 8;
+      ctx.shadowColor = (this.state === 'error') ? '#F59E0B' : '#FF2A2F';
+      ctx.shadowBlur = (this.state === 'listening') ? 16 : 9;
       ctx.beginPath();
       ctx.arc(0, -92, beaconRadius, 0, Math.PI * 2);
       ctx.fill();
@@ -278,36 +369,30 @@
       ctx.translate(hx, hy);
       ctx.rotate((tilt * Math.PI) / 180);
 
-      // 1. Ear Sensors / Sound Cups (Cyan Accent Rings)
+      // 1. Ear Sensors / Sound Cups (Crimson Accent Rings)
       const earW = 9;
       const earH = 34;
-      const earGrad = ctx.createLinearGradient(-75, 0, 75, 0);
-      earGrad.addColorStop(0, '#0284C7');
-      earGrad.addColorStop(0.5, '#00F2FE');
-      earGrad.addColorStop(1, '#0284C7');
 
-      // Left Ear
-      ctx.fillStyle = '#0F172A';
-      ctx.strokeStyle = (this.state === 'listening') ? '#00F2FE' : 'rgba(0, 242, 254, 0.5)';
+      // Left & Right Ear
+      ctx.fillStyle = '#080102';
+      ctx.strokeStyle = (this.state === 'listening') ? '#FF2A2F' : 'rgba(255, 42, 47, 0.55)';
       ctx.lineWidth = 2;
       this._roundRect(ctx, -74, -18, earW, earH, 5, true, true);
-
-      // Right Ear
       this._roundRect(ctx, 65, -18, earW, earH, 5, true, true);
 
-      // 2. Head Spherical Body (Pearl White with Multi-Stop 3D Light)
+      // 2. Head Spherical Body (Obsidian-Titanium with Crimson Rim Highlight)
       const headRadiusX = 66;
       const headRadiusY = 62;
 
-      const headGrad = ctx.createRadialGradient(-18, -24, 8, 0, 0, 70);
-      headGrad.addColorStop(0, '#FFFFFF');         // Specular highlight
-      headGrad.addColorStop(0.35, '#F8FAFC');      // Pure pearl white
-      headGrad.addColorStop(0.75, '#E2E8F0');      // Soft curvature shadow
-      headGrad.addColorStop(1, '#CBD5E1');         // Occlusion rim
+      const headGrad = ctx.createRadialGradient(-18, -24, 8, 0, 0, 72);
+      headGrad.addColorStop(0, '#3D1B20');         // Warm rose-gunmetal specular
+      headGrad.addColorStop(0.32, '#1F0B0E');      // Deep crimson obsidian
+      headGrad.addColorStop(0.75, '#0E0305');      // Dark obsidian shell
+      headGrad.addColorStop(1, '#040001');         // Deep rim occlusion
 
       ctx.fillStyle = headGrad;
-      ctx.shadowColor = 'rgba(15, 23, 42, 0.12)';
-      ctx.shadowBlur = 14;
+      ctx.shadowColor = 'rgba(255, 42, 47, 0.16)';
+      ctx.shadowBlur = 18;
       ctx.shadowOffsetY = 8;
 
       ctx.beginPath();
@@ -316,8 +401,8 @@
       ctx.shadowBlur = 0;
       ctx.shadowOffsetY = 0;
 
-      // Subtle cyan contour rim border
-      ctx.strokeStyle = 'rgba(0, 242, 254, 0.28)';
+      // Crimson contour rim highlight
+      ctx.strokeStyle = 'rgba(255, 122, 112, 0.36)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
@@ -335,39 +420,36 @@
       const vw = 86;
       const vh = 56;
 
-      // 1. Dark Visor Screen Shell
+      // 1. Deep Obsidian Visor Glass Shell
       const visorGrad = ctx.createLinearGradient(0, vy - 28, 0, vy + 28);
-      visorGrad.addColorStop(0, '#0F172A');
-      visorGrad.addColorStop(0.7, '#020617');
+      visorGrad.addColorStop(0, '#120205');
+      visorGrad.addColorStop(0.65, '#050001');
       visorGrad.addColorStop(1, '#000000');
 
       ctx.fillStyle = visorGrad;
-      ctx.strokeStyle = 'rgba(0, 242, 254, 0.35)';
+      ctx.strokeStyle = 'rgba(255, 42, 47, 0.45)';
       ctx.lineWidth = 1.5;
       this._roundRect(ctx, vx - vw / 2, vy - vh / 2, vw, vh, 24, true, true);
 
-      // 2. Visor Curved Glass Specular Sheen Reflection
+      // 2. Visor Curved Glass Rose-Pearl Specular Sheen
       ctx.save();
       ctx.beginPath();
       ctx.ellipse(vx - 14, vy - 14, 22, 9, -0.25, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.fillStyle = 'rgba(255, 217, 211, 0.12)';
       ctx.fill();
       ctx.restore();
 
-      // 3. Situational Visor Content: Eyes, Scanning Laser, or Speech Wave
+      // 3. Situational Visor Content: Crimson Eyes, Scanning Laser, or Speech Wave
       ctx.save();
       ctx.beginPath();
       this._roundRect(ctx, vx - vw / 2 + 3, vy - vh / 2 + 3, vw - 6, vh - 6, 21, false, false);
-      ctx.clip(); // Clip inside visor glass
+      if (typeof ctx.clip === 'function') ctx.clip(); // Clip inside visor glass
 
       if (this.state === 'processing') {
-        // Horizontal Scanning Laser Beam (Cybernetic AI Thinking)
         this._drawProcessingScan(ctx, vx, vy);
       } else if (this.state === 'speaking') {
-        // Animated Speech Waveform on Visor
         this._drawSpeakingWave(ctx, vx, vy);
       } else {
-        // Glowing Expressive Cyan Eyes (Idle, Listening, or Error)
         this._drawEyes(ctx, vx, vy);
       }
 
@@ -378,43 +460,49 @@
     _drawEyes(ctx, vx, vy) {
       const eyeSpacing = 19;
       const eyeY = vy - 1;
-      let eyeW = 9.5;
-      let eyeH = 13.5;
+      let eyeW = 10;
+      let eyeH = 14;
 
       // Blink animation
       if (this.isBlinking) {
         eyeH = 1.8;
       } else if (this.state === 'listening' || this.state === 'listening-wake') {
-        // Wide alert curious eyes
-        eyeW = 11;
-        eyeH = 15;
+        eyeW = 11.5;
+        eyeH = 15.5;
       }
 
       const isError = (this.state === 'error');
-      const eyeColor = isError ? '#F59E0B' : '#00F2FE';
-      const eyeGlow = isError ? 'rgba(245, 158, 11, 0.65)' : 'rgba(0, 242, 254, 0.75)';
+      const eyeColor = isError ? '#F59E0B' : '#FF2A2F';
+      const eyeGlow = isError ? 'rgba(245, 158, 11, 0.7)' : 'rgba(255, 59, 59, 0.85)';
 
       ctx.fillStyle = eyeColor;
       ctx.shadowColor = eyeGlow;
-      ctx.shadowBlur = 12;
+      ctx.shadowBlur = 14;
 
-      // Left Eye
+      // Left Crimson Eye
       ctx.beginPath();
       ctx.ellipse(vx - eyeSpacing, eyeY, eyeW, eyeH, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Right Eye
+      // Right Crimson Eye
       ctx.beginPath();
       ctx.ellipse(vx + eyeSpacing, eyeY, eyeW, eyeH, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Cute inner pupil gleam
       if (!this.isBlinking) {
-        ctx.fillStyle = '#FFFFFF';
+        // Deep iris core ring echoing the intro eyes
+        ctx.fillStyle = isError ? '#78350F' : '#2A0003';
         ctx.shadowBlur = 0;
         ctx.beginPath();
-        ctx.arc(vx - eyeSpacing + 2, eyeY - 3, 2.8, 0, Math.PI * 2);
-        ctx.arc(vx + eyeSpacing + 2, eyeY - 3, 2.8, 0, Math.PI * 2);
+        ctx.arc(vx - eyeSpacing, eyeY, 4.2, 0, Math.PI * 2);
+        ctx.arc(vx + eyeSpacing, eyeY, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Pearl specular catchlight
+        ctx.fillStyle = '#FFD9D3';
+        ctx.beginPath();
+        ctx.arc(vx - eyeSpacing + 2.4, eyeY - 3.2, 2.5, 0, Math.PI * 2);
+        ctx.arc(vx + eyeSpacing + 2.4, eyeY - 3.2, 2.5, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -422,21 +510,19 @@
     }
 
     _drawProcessingScan(ctx, vx, vy) {
-      // Sweeping horizontal cyan laser
       const laserX = vx + this.scanOffset;
       const grad = ctx.createLinearGradient(laserX - 22, 0, laserX + 22, 0);
       grad.addColorStop(0, 'transparent');
-      grad.addColorStop(0.5, '#00F2FE');
+      grad.addColorStop(0.5, '#FF2A2F');
       grad.addColorStop(1, 'transparent');
 
       ctx.fillStyle = grad;
-      ctx.shadowColor = '#00F2FE';
+      ctx.shadowColor = '#FF3B3B';
       ctx.shadowBlur = 14;
       ctx.fillRect(laserX - 22, vy - 14, 44, 28);
       ctx.shadowBlur = 0;
 
-      // Center bright laser line
-      ctx.strokeStyle = '#FFFFFF';
+      ctx.strokeStyle = '#FFD9D3';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(laserX, vy - 18);
@@ -445,16 +531,15 @@
     }
 
     _drawSpeakingWave(ctx, vx, vy) {
-      // Cute animated audio equalizer wave
       const bars = 7;
       const barW = 4;
       const gap = 3.5;
       const totalW = bars * barW + (bars - 1) * gap;
       const startX = vx - totalW / 2;
 
-      ctx.fillStyle = '#5EEAD4';
-      ctx.shadowColor = '#00F2FE';
-      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#FF9A8A';
+      ctx.shadowColor = '#FF2A2F';
+      ctx.shadowBlur = 12;
 
       for (let i = 0; i < bars; i++) {
         const heightFactor = Math.abs(Math.sin(this.wavePulse + i * 0.75));
@@ -469,41 +554,43 @@
     _drawHands(ctx, cx, cy, floatY) {
       ctx.save();
 
-      // Floating Hands Pearl White Gradient
+      // Floating Obsidian-Titanium Hands
       const handGrad = ctx.createRadialGradient(-3, -3, 2, 0, 0, 14);
-      handGrad.addColorStop(0, '#FFFFFF');
-      handGrad.addColorStop(0.7, '#F1F5F9');
-      handGrad.addColorStop(1, '#CBD5E1');
+      handGrad.addColorStop(0, '#3D1B20');
+      handGrad.addColorStop(0.65, '#170609');
+      handGrad.addColorStop(1, '#050001');
 
-      // Left Hand (Friendly Wave or Gentle Float)
       let leftHandX = cx - 82 + this.yaw * 10;
       let leftHandY = cy + 42 + Math.sin(this.time * 2 + 1) * 3.5;
 
       ctx.translate(leftHandX, leftHandY);
       ctx.fillStyle = handGrad;
-      ctx.shadowColor = 'rgba(15, 23, 42, 0.1)';
+      ctx.strokeStyle = 'rgba(255, 122, 112, 0.25)';
+      ctx.lineWidth = 1;
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
       ctx.shadowBlur = 8;
       ctx.beginPath();
       ctx.ellipse(0, 0, 12, 11, -0.2, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
 
-      // Right Hand (Waving in friendly greeting)
       ctx.restore();
       ctx.save();
       let rightHandX = cx + 82 + this.yaw * 10;
       let rightHandY = cy + 40 + Math.sin(this.time * 2 + 2) * 3.5;
 
       if (this.state === 'speaking') {
-        rightHandY += Math.sin(this.time * 6) * 6; // Active gesturing
+        rightHandY += Math.sin(this.time * 6) * 6;
       }
 
       ctx.translate(rightHandX, rightHandY);
       ctx.fillStyle = handGrad;
-      ctx.shadowColor = 'rgba(15, 23, 42, 0.1)';
-      ctx.shadowBlur = 8;
+      ctx.strokeStyle = 'rgba(255, 122, 112, 0.25)';
+      ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.ellipse(0, 0, 12, 11, 0.2, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
 
       ctx.restore();
     }

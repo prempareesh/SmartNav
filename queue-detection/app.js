@@ -74,7 +74,50 @@ let lastFpsTime = performance.now();
 let currentFps = 0;
 let lastUpdateTime = "Just now";
 
-// Text-to-Speech Engine
+// Shared Language & Speech Helpers
+const qdShared = (typeof window !== 'undefined' && window.ArgusShared) ? window.ArgusShared : null;
+function qdLang() {
+    if (qdShared && qdShared.language) return qdShared.language.getSaved();
+    try {
+        const s = localStorage.getItem('argus_language_preference');
+        return (s === 'te' || s === 'hi') ? s : 'en';
+    } catch (e) {
+        return 'en';
+    }
+}
+function qdT(key, fallback, vars = {}) {
+    const lang = qdLang();
+    if (qdShared && qdShared.i18n) {
+        const translated = qdShared.i18n.t(key, lang, vars);
+        if (translated) return translated;
+    }
+    return String(fallback || '').replace(/\{([a-zA-Z0-9_]+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : ''));
+}
+function applyQueueLocalization() {
+    const ret = document.getElementById('returnBtn');
+    if (ret) ret.textContent = qdT('qd_back', 'Return');
+    if (startBtn) startBtn.textContent = qdT('qd_start_btn', 'Tap to Start Assistant');
+    if (startScreen) {
+        const p = startScreen.querySelector && startScreen.querySelector('p');
+        if (p) p.textContent = qdT('qd_start_hint', 'Please allow camera permission when prompted.');
+    }
+    if (roiToggleBtn) {
+        roiToggleBtn.textContent = roiMode === 'full'
+            ? qdT('qd_roi_full', 'Corridor: Full View')
+            : qdT('qd_roi_center', 'Corridor: Center');
+    }
+    if (!isRunning && statusText) {
+        statusText.innerText = qdT('qd_waiting_cam', 'Waiting for camera…');
+    }
+    if (!isRunning && debugText) {
+        debugText.innerText = qdT('qd_init_engine', 'Initializing multi-person queue engine...');
+    }
+    if (!isRunning && guidanceActionText) {
+        guidanceActionText.innerText = qdT('qd_banner_clear', 'PATH CLEAR — NO PERSON AHEAD');
+    }
+}
+
+// Text-to-Speech Engine (Language & Voice Aware)
 const synth = window.speechSynthesis;
 
 function speak(text, priority = false) {
@@ -85,7 +128,24 @@ function speak(text, priority = false) {
         return;
     }
 
-    const cleanText = text.replace(/[*#_~`]/g, '');
+    if (qdShared && qdShared.speech && typeof qdShared.speech.speak === 'function') {
+        const started = qdShared.speech.speak(text, {
+            lang: qdLang(),
+            rate: 1.0,
+            pitch: 1.0,
+            volume: 1.0,
+            priority,
+            utteranceGlobalKey: '_queueUtterance',
+            onEnd: () => { lastSpokenTime = Date.now(); },
+            onError: () => { lastSpokenTime = Date.now(); }
+        });
+        if (started) {
+            lastSpokenTime = now;
+        }
+        return;
+    }
+
+    const cleanText = String(text || '').replace(/[*#_~`]/g, '');
     const doSpeak = () => {
         const utterance = new SpeechSynthesisUtterance(cleanText);
         utterance.rate = 1.05;
@@ -125,7 +185,7 @@ function speak(text, priority = false) {
 async function initSystem() {
     try {
         if (startScreen) startScreen.style.display = "none";
-        statusText.innerText = "Requesting live camera feed...";
+        statusText.innerText = qdT('qd_req_cam', "Requesting live camera feed...");
         statusText.style.color = "#00F2FE";
 
         // Unlock audio context on mobile
@@ -137,7 +197,7 @@ async function initSystem() {
         const camOk = await setupCamera();
         if (!camOk) return;
 
-        statusText.innerText = "Loading AI Multi-Person Detector...";
+        statusText.innerText = qdT('qd_loading_model', "Loading AI Multi-Person Detector...");
 
         // Initialize Primary Detector: COCO-SSD (Multi-Person Bounding Boxes)
         if (typeof cocoSsd !== 'undefined') {
@@ -157,18 +217,18 @@ async function initSystem() {
         }
 
         isRunning = true;
-        statusText.innerText = "Queue Assistant Online";
+        statusText.innerText = qdT('qd_online_status', "Queue Assistant Online");
         statusText.style.color = "#00E676";
-        speak("Queue assistant online. Monitoring personal distance and queue line.", true);
+        speak(qdT('qd_online_speech', "Queue assistant online. Monitoring personal distance and queue line."), true);
 
         // Start Inference & Render Loop
         requestAnimationFrame(processQueueLoop);
 
     } catch (err) {
         console.error("Queue assistant initialization failed:", err);
-        statusText.innerText = `Initialization Error: ${err.message || 'Check camera access'}`;
+        statusText.innerText = qdT('qd_init_err', `Initialization Error: ${err.message || 'Check camera access'}`, { err: err.message || 'camera' });
         statusText.style.color = "#FF1744";
-        debugText.innerText = "Please grant camera permission and refresh.";
+        debugText.innerText = qdT('qd_cam_denied_sub', "Please grant camera permission and refresh.");
     }
 }
 
@@ -220,9 +280,9 @@ async function setupCamera() {
 
     } catch (err) {
         console.error("Camera setup error:", err);
-        statusText.innerText = "Camera Access Denied or Unavailable";
+        statusText.innerText = qdT('qd_cam_denied', "Camera Access Denied or Unavailable");
         statusText.style.color = "#FF1744";
-        debugText.innerText = "Please allow camera access in browser permissions.";
+        debugText.innerText = qdT('qd_cam_denied_sub', "Please allow camera access in browser permissions.");
         return false;
     }
 }
@@ -515,9 +575,9 @@ function evaluateQueueAndDistance() {
         currentQueueFlowState = "CLEAR";
         frontPersonHistory = [];
         if (totalVisible === 0) {
-            statusMessage = "Queue corridor clear. No people detected.";
+            statusMessage = qdT('qd_flow_clear_empty', "Queue corridor clear. No people detected.");
         } else {
-            statusMessage = `Queue corridor clear (${totalVisible} person outside corridor).`;
+            statusMessage = qdT('qd_flow_clear_outside', `Queue corridor clear (${totalVisible} person outside corridor).`, { count: totalVisible });
         }
         statusColor = "#00E676";
     } else {
@@ -534,18 +594,18 @@ function evaluateQueueAndDistance() {
             if (deltaY > 35) {
                 flowState = "ADVANCING";
                 currentQueueFlowState = "ADVANCING";
-                statusMessage = `${queueCount} in queue line. Queue advancing forward.`;
+                statusMessage = qdT('qd_flow_advancing', `${queueCount} in queue line. Queue advancing forward.`, { count: queueCount });
                 statusColor = "#00E5FF";
             } else {
                 flowState = "HOLDING";
                 currentQueueFlowState = "HOLDING";
-                statusMessage = `${queueCount} in queue line. Queue line holding.`;
+                statusMessage = qdT('qd_flow_holding', `${queueCount} in queue line. Queue line holding.`, { count: queueCount });
                 statusColor = queueCount >= 3 ? "#FFD600" : "#00E676";
             }
         } else {
             flowState = "HOLDING";
             currentQueueFlowState = "HOLDING";
-            statusMessage = `${queueCount} in queue line. Queue line holding.`;
+            statusMessage = qdT('qd_flow_holding', `${queueCount} in queue line. Queue line holding.`, { count: queueCount });
             statusColor = "#00E676";
         }
     }
@@ -646,29 +706,29 @@ function updateDistanceUI(state, proximityPct, targetPersonId) {
     if (state === "TOO_CLOSE") {
         guidanceBanner.classList.add('state-close');
         guidanceActionIcon.innerText = "⚠️";
-        guidanceActionText.innerText = "TOO CLOSE — MOVE BACK SLIGHTLY";
-        if (distanceStatusVal) distanceStatusVal.innerText = "TOO CLOSE";
+        guidanceActionText.innerText = qdT('qd_banner_close', "TOO CLOSE — MOVE BACK SLIGHTLY");
+        if (distanceStatusVal) distanceStatusVal.innerText = qdT('qd_status_too_close', "TOO CLOSE");
         if (distancePill) distancePill.classList.add('state-close');
 
     } else if (state === "OPTIMAL") {
         guidanceBanner.classList.add('state-optimal');
         guidanceActionIcon.innerText = "🟢";
-        guidanceActionText.innerText = "CORRECT DISTANCE — HOLD POSITION";
-        if (distanceStatusVal) distanceStatusVal.innerText = "OPTIMAL";
+        guidanceActionText.innerText = qdT('qd_banner_optimal', "CORRECT DISTANCE — HOLD POSITION");
+        if (distanceStatusVal) distanceStatusVal.innerText = qdT('qd_status_optimal', "OPTIMAL");
         if (distancePill) distancePill.classList.add('state-optimal');
 
     } else if (state === "TOO_FAR") {
         guidanceBanner.classList.add('state-far');
         guidanceActionIcon.innerText = "🔷";
-        guidanceActionText.innerText = "TOO FAR — MOVE FORWARD SLIGHTLY";
-        if (distanceStatusVal) distanceStatusVal.innerText = "TOO FAR";
+        guidanceActionText.innerText = qdT('qd_banner_far', "TOO FAR — MOVE FORWARD SLIGHTLY");
+        if (distanceStatusVal) distanceStatusVal.innerText = qdT('qd_status_too_far', "TOO FAR");
         if (distancePill) distancePill.classList.add('state-far');
 
     } else {
         guidanceBanner.classList.add('state-clear');
         guidanceActionIcon.innerText = "🎯";
-        guidanceActionText.innerText = "PATH CLEAR — NO PERSON AHEAD";
-        if (distanceStatusVal) distanceStatusVal.innerText = "CLEAR";
+        guidanceActionText.innerText = qdT('qd_banner_clear', "PATH CLEAR — NO PERSON AHEAD");
+        if (distanceStatusVal) distanceStatusVal.innerText = qdT('qd_status_clear', "CLEAR");
         if (distancePill) distancePill.classList.add('state-clear');
     }
 }
@@ -681,20 +741,22 @@ function dispatchVoiceGuidance(distState, queueCount, flowState) {
     if (!distStateChanged && !countChanged) return;
 
     if (distState === "TOO_CLOSE" && distStateChanged) {
-        speak("Too close. Step back slightly.", true);
+        speak(qdT('qd_speech_close', "Too close. Step back slightly."), true);
         lastSpokenGuidanceState = distState;
     } else if (distState === "TOO_FAR" && distStateChanged) {
-        speak("Gap ahead. Move forward slightly.", true);
+        speak(qdT('qd_speech_far', "Gap ahead. Move forward slightly."), true);
         lastSpokenGuidanceState = distState;
     } else if (distState === "OPTIMAL" && distStateChanged) {
-        speak("Correct distance. Hold position.");
+        speak(qdT('qd_speech_optimal', "Correct distance. Hold position."));
         lastSpokenGuidanceState = distState;
     } else if (distState === "CLEAR" && lastSpokenGuidanceState !== "CLEAR") {
-        speak("Queue path is clear ahead.");
+        speak(qdT('qd_speech_clear', "Queue path is clear ahead."));
         lastSpokenGuidanceState = distState;
     } else if (countChanged && queueCount > 0) {
-        const personWord = queueCount === 1 ? "person" : "people";
-        speak(`${queueCount} ${personWord} in queue line ahead.`);
+        const msg = queueCount === 1
+            ? qdT('qd_speech_count_one', "1 person in queue line ahead.")
+            : qdT('qd_speech_count_many', `${queueCount} people in queue line ahead.`, { count: queueCount });
+        speak(msg);
     }
 
     lastSpokenQueueCount = queueCount;
@@ -807,14 +869,26 @@ if (roiToggleBtn) {
     roiToggleBtn.addEventListener('click', () => {
         if (roiMode === 'center') {
             roiMode = 'full';
-            roiToggleBtn.innerText = "Corridor: Full View";
-            speak("Queue region set to full camera view.");
+            roiToggleBtn.innerText = qdT('qd_roi_full', "Corridor: Full View");
+            speak(qdT('qd_roi_full_speech', "Queue region set to full camera view."));
         } else {
             roiMode = 'center';
-            roiToggleBtn.innerText = "Corridor: Center";
-            speak("Queue region set to center corridor.");
+            roiToggleBtn.innerText = qdT('qd_roi_center', "Corridor: Center");
+            speak(qdT('qd_roi_center_speech', "Queue region set to center corridor."));
         }
     });
+}
+
+// Apply localization immediately on load & when language preference changes
+if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', applyQueueLocalization);
+    } else {
+        applyQueueLocalization();
+    }
+}
+if (qdShared && qdShared.language) {
+    qdShared.language.subscribe(() => applyQueueLocalization());
 }
 
 // Start Button Handler
