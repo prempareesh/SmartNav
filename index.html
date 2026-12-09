@@ -102,7 +102,7 @@
                 </button>
 
                 <button type="button" id="btn-header-sos" class="btn-companion-sos-header"
-                    onclick="triggerEmergencySOS()" aria-label="Trigger Emergency SOS">
+                    onclick="triggerEmergencySOS({ triggerMethod: 'manual' })" aria-label="Trigger Emergency SOS">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                         <path
                             d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z" />
@@ -338,8 +338,8 @@
                 </div>
 
                 <!-- Hidden Emergency SOS Hook for API compatibility -->
-                <div id="launcher-emergency-sos" onclick="triggerEmergencySOS()" role="button" tabindex="0"
-                    style="display: none;" aria-hidden="true"></div>
+                <div id="launcher-emergency-sos" onclick="triggerEmergencySOS({ triggerMethod: 'manual' })"
+                    role="button" tabindex="0" style="display: none;" aria-hidden="true"></div>
             </section>
         </main>
 
@@ -412,17 +412,22 @@
                 </div>
 
                 <label class="sos-toggle-row">
-                    <input type="checkbox" id="sos-input-test-mode" checked>
+                    <input type="checkbox" id="sos-input-test-mode">
                     <div class="sos-toggle-info">
-                        <span class="sos-toggle-title">🚨 Live n8n Escalation Enabled</span>
-                        <span class="sos-toggle-desc">Immediately alerts your primary &amp; backup contacts via SMS, WhatsApp, and automated calls on trigger.</span>
+                        <span class="sos-toggle-title">🧪 Safe Test Mode (sends test_mode: true)</span>
+                        <span class="sos-toggle-desc">Marks payloads with test_mode: true so your n8n workflow can skip
+                            real SMS, WhatsApp, and ambulance calls. Uncheck for real emergencies.</span>
                     </div>
                 </label>
 
                 <div id="sos-setup-error" class="sos-status-alert sos-alert-danger" style="display: none;"></div>
 
-                <button type="button" class="sos-btn-primary" onclick="handleSaveContact()">Save Emergency
-                    Contact</button>
+                <div class="sos-btn-row" style="margin-top: 12px;">
+                    <button type="button" class="sos-btn-primary" onclick="handleSaveContact()">Save Emergency
+                        Contact</button>
+                    <button type="button" id="btn-sos-safe-test" class="sos-btn-secondary"
+                        onclick="triggerSafeTestSOS({ immediate: true })">🧪 Safe Test POST</button>
+                </div>
             </div>
 
             <!-- View 2: Active Confirmation & Countdown View -->

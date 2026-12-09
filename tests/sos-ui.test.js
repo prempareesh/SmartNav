@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
+const nativeFetch = globalThis.fetch;
+
 function setupMockDOM({ fetchImpl, hasGeo = false } = {}) {
     const elements = new Map();
     const storage = new Map();
@@ -118,7 +120,7 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
         assert.ok(spoken.some((s) => s.includes('cancelled')));
     });
 
-    await t.test('3. Dispatches to n8n webhook, speaks confirmation, and escapes untrusted HTML via textContent', async () => {
+    await t.test('3. Dispatches Safe Test SOS, shows honest receipt, and escapes untrusted HTML via textContent', async () => {
         const xssPayload = '<img src=x onerror=alert(1)>';
         const { controller, elements, storage, spoken } = setupMockDOM({
             hasGeo: true,
@@ -138,15 +140,14 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
             isTestMode: true
         }));
 
-        const ok = await controller.executeSOSDispatch();
+        const ok = await controller.executeSOSDispatch({ testMode: true });
         assert.equal(ok, true);
         const badge = elements.get('sos-result-badge');
         assert.equal(badge.className, 'sos-status-alert sos-alert-success');
-        assert.ok(badge.children.some((n) => n.nodeType === 3 && n.textContent === 'SOS sent. Alerting your emergency contacts.'));
-        // Verify detail element stored untrusted payload literally via textContent rather than parsing HTML
-        assert.ok(badge.children.some((n) => n.textContent === xssPayload));
+        assert.ok(badge.children.some((n) => n.nodeType === 3 && n.textContent === 'Safe test SOS event received by automation.'));
+        assert.ok(badge.children.some((n) => n.textContent && n.textContent.includes(xssPayload)));
         assert.equal(badge.children.some((n) => n.id === 'img'), false);
-        assert.ok(spoken.some((s) => s.includes('SOS sent. Alerting your emergency contacts.')));
+        assert.ok(spoken.some((s) => s.includes('Safe test SOS event received by automation.')));
     });
 
     await t.test('4. Prevents concurrent duplicate SOS dispatch calls', async () => {
@@ -161,7 +162,7 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
         storage.set('argus_emergency_contact', JSON.stringify({
             name: 'Guardian',
             phone: '+919876543210',
-            isTestMode: true
+            isTestMode: false
         }));
 
         const firstPromise = controller.executeSOSDispatch();
@@ -173,12 +174,12 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
         await firstPromise;
     });
 
-    await t.test('5. sendSOS posts exact case-sensitive JSON body to n8n webhook and normalizes phone numbers to E.164', async () => {
+    await t.test('5. sendSOS posts structured JSON schema to n8n webhook and normalizes E.164 phones', async () => {
         let capturedRequest = null;
         const { controller } = setupMockDOM({
             fetchImpl: async (url, opts) => {
                 capturedRequest = { url, opts };
-                return { ok: true, status: 200, json: async () => ({ status: 'started' }) };
+                return { ok: true, status: 200, json: async () => ({ success: true, event_id: 'evt_1', message: 'Workflow was started' }) };
             }
         });
 
@@ -186,27 +187,47 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
         assert.equal(controller.normalizePhoneE164('097016-37711'), '+919701637711');
         assert.equal(controller.normalizePhoneE164('+1 (415) 555-0199'), '+14155550199');
 
-        const result = await controller.sendSOS('Ravi', 14.1466, 79.8506, '63049 82511', '09701637711');
+        const result = await controller.sendSOS('Ravi', 14.1466, 79.8506, '63049 82511', '09701637711', {
+            accuracy: 12.4,
+            triggerMethod: 'voice',
+            triggerPhrase: 'Hey Argus, help',
+            testMode: false,
+            language: 'te'
+        });
         assert.equal(result.ok, true);
         assert.equal(result.status, 200);
+        assert.equal(result.deliveryState, 'received');
         assert.equal(capturedRequest.url, 'https://preampareesh.app.n8n.cloud/webhook/trigger-sos');
         assert.equal(capturedRequest.opts.method, 'POST');
         assert.equal(capturedRequest.opts.headers['Content-Type'], 'application/json');
 
         const parsedBody = JSON.parse(capturedRequest.opts.body);
-        assert.deepEqual(Object.keys(parsedBody), ['user_name', 'location', 'contact_1', 'contact_2']);
-        assert.deepEqual(parsedBody, {
-            user_name: 'Ravi',
-            location: '14.1466,79.8506',
-            contact_1: '+916304982511',
-            contact_2: '+919701637711'
+        assert.ok(parsedBody.event_id.startsWith('sos_'));
+        assert.equal(parsedBody.event_type, 'EMERGENCY_SOS');
+        assert.equal(parsedBody.source, 'SmartNav');
+        assert.equal(parsedBody.trigger_method, 'voice');
+        assert.equal(parsedBody.trigger_phrase, 'Hey Argus, help');
+        assert.ok(!Number.isNaN(Date.parse(parsedBody.timestamp)));
+        assert.equal(parsedBody.test_mode, false);
+        assert.deepEqual(parsedBody.user, { name: 'Ravi' });
+        assert.deepEqual(parsedBody.emergency_contacts, {
+            primary: '+916304982511',
+            secondary: '+919701637711'
         });
+        assert.deepEqual(parsedBody.location, {
+            latitude: 14.1466,
+            longitude: 79.8506,
+            accuracy_meters: 12,
+            maps_url: 'https://maps.google.com/?q=14.1466,79.8506',
+            availability: 'live'
+        });
+        assert.equal(parsedBody.language, 'te');
     });
 
-    await t.test('6. Uses live GPS and falls back to last known location (never empty location)', async () => {
-        // Live GPS succeeds and caches last known location
+    await t.test('6. Uses live/cached GPS and marks failed location honestly as unavailable (never 0,0)', async () => {
         const firstRun = setupMockDOM({ hasGeo: true });
         const liveLoc = await firstRun.controller.acquireDeviceLocation(1000);
+        assert.equal(liveLoc.availability, 'live');
         assert.equal(liveLoc.location.latitude, 14.4);
         assert.equal(liveLoc.location.longitude, 79.9);
         assert.equal(firstRun.controller.formatLocationString(liveLoc.location.latitude, liveLoc.location.longitude), '14.4,79.9');
@@ -214,7 +235,7 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
         const savedRaw = firstRun.storage.get('argus_last_known_location');
         assert.ok(savedRaw);
 
-        // Live GPS unavailable on both high-accuracy and cached-OS attempts -> falls back to cached storage
+        // Live GPS unavailable -> falls back to cached storage honestly
         const { controller, storage, setNavigator } = setupMockDOM({ hasGeo: false });
         storage.set('argus_last_known_location', savedRaw);
         setNavigator({
@@ -223,26 +244,39 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
             }
         });
         const fallbackLoc = await controller.acquireDeviceLocation(500);
+        assert.equal(fallbackLoc.availability, 'cached');
         assert.equal(fallbackLoc.isCached, true);
         assert.equal(fallbackLoc.location.latitude, 14.4);
         assert.equal(fallbackLoc.location.longitude, 79.9);
-        assert.equal(controller.formatLocationString(null, null), '14.4,79.9');
+        assert.equal(controller.buildLocationPayload(null, null).availability, 'cached');
 
-        // When neither live GPS nor cached location exists, location is still non-empty and spaceless
+        // When neither live GPS nor cached location exists, availability is unavailable and coordinates are null (never 0,0)
         storage.delete('argus_last_known_location');
-        assert.equal(controller.formatLocationString('', ''), '0,0');
+        const unavailableLoc = await controller.acquireDeviceLocation(300);
+        assert.equal(unavailableLoc.availability, 'unavailable');
+        assert.equal(unavailableLoc.location, null);
+        assert.deepEqual(controller.buildLocationPayload(null, null), {
+            latitude: null,
+            longitude: null,
+            accuracy_meters: null,
+            maps_url: null,
+            availability: 'unavailable'
+        });
+        assert.equal(controller.formatLocationString('', ''), 'unavailable');
     });
 
-    await t.test('7. Retries up to 3 times with 2s/4s/8s backoff, enforces 10s timeout, and shows Retry SOS button on failure', async () => {
+    await t.test('7. Retries 5xx/timeout with same event_id (2s/4s/8s backoff) and reveals Retry SOS button on failure', async () => {
         assert.equal(setupMockDOM().controller.SOS_REQUEST_TIMEOUT_MS, 10000);
 
         const sleepCalls = [];
+        const sentEventIds = [];
         let attempts = 0;
         const { controller, elements, storage, spoken } = setupMockDOM({
             hasGeo: true,
             fetchImpl: async (_url, opts) => {
                 attempts++;
                 assert.ok(opts.signal);
+                sentEventIds.push(JSON.parse(opts.body).event_id);
                 return { ok: false, status: 503 };
             }
         });
@@ -258,23 +292,24 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
         assert.equal(failedOk, false);
         assert.equal(attempts, 4); // 1 initial attempt + 3 retries
         assert.deepEqual(sleepCalls, [2000, 4000, 8000]);
+        assert.equal(new Set(sentEventIds).size, 1, 'All retry attempts must preserve the exact same event_id');
 
         const retryBtn = elements.get('btn-sos-retry');
         assert.equal(retryBtn.style.display, 'inline-flex');
         assert.equal(elements.get('sos-result-badge').className, 'sos-status-alert sos-alert-danger');
         assert.ok(spoken.some((s) => s.includes('Retry SOS')));
 
-        // Retry button recovers cleanly on HTTP 200
-        let retryAttempted = 0;
+        // Manual Retry SOS uses the exact same pending event_id and clears on HTTP 200
+        let retryBody = null;
         const recoveredOk = await controller.retrySOS({
-            fetchImpl: async () => {
-                retryAttempted++;
-                return { ok: true, status: 200, json: async () => ({ success: true }) };
+            fetchImpl: async (_url, opts) => {
+                retryBody = JSON.parse(opts.body);
+                return { ok: true, status: 200, json: async () => ({ success: true, event_id: retryBody.event_id }) };
             },
             sleepFn: async () => {}
         });
         assert.equal(recoveredOk, true);
-        assert.equal(retryAttempted, 1);
+        assert.equal(retryBody.event_id, sentEventIds[0]);
         assert.equal(retryBtn.style.display, 'none');
         assert.equal(elements.get('sos-result-badge').className, 'sos-status-alert sos-alert-success');
 
@@ -295,7 +330,7 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
             })
         });
         assert.equal(timedOutResult.ok, false);
-        assert.equal(timedOutResult.error, 'Request timed out (10s)');
+        assert.ok(timedOutResult.error.includes('timed out after 10s'));
         assert.equal(timeoutAttempts, 2);
     });
 
@@ -313,31 +348,29 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
             phone: '+916304982511'
         }));
 
-        const firstSend = await controller.triggerEmergencySOS();
+        const firstSend = await controller.triggerEmergencySOS({ immediate: true });
         assert.equal(firstSend, true);
         assert.equal(fetchCount, 1);
         assert.equal(controller.isSOSInCooldown(), true);
         assert.ok(controller.getSOSCooldownRemainingMs() > 0);
 
-        // Second SOS press within 60 seconds is ignored without sending another request
-        const secondSend = await controller.triggerEmergencySOS();
+        const secondSend = await controller.triggerEmergencySOS({ immediate: true });
         assert.equal(secondSend, false);
         assert.equal(fetchCount, 1);
-        assert.ok(elements.get('sos-result-badge').children.some((n) => n.textContent === '✓ SOS ALREADY SENT'));
+        assert.ok(elements.get('sos-result-badge').children.some((n) => n.textContent === '✓ SOS ALREADY RECEIVED'));
         assert.equal(controller.getSOSCooldownRemainingMs(Date.now() + 61000), 0);
 
-        // Persisted cooldown timestamp from 5s ago blocks even across fresh reload; >60s ago clears cleanly
         controller._resetCooldownForTests();
         storage.set('argus_sos_last_sent_at', String(Date.now() - 5000));
         assert.equal(controller.isSOSInCooldown(), true);
         storage.set('argus_sos_last_sent_at', String(Date.now() - 61000));
         assert.equal(controller.isSOSInCooldown(), false);
-        const thirdSend = await controller.triggerEmergencySOS();
+        const thirdSend = await controller.triggerEmergencySOS({ immediate: true });
         assert.equal(thirdSend, true);
         assert.equal(fetchCount, 2);
     });
 
-    await t.test('9. Reads user_name, contact_1, contact_2 from saved profile and never logs sensitive info', async () => {
+    await t.test('9. Reads profile/contacts cleanly and never logs sensitive user details or numbers', async () => {
         let postedBody = null;
         const loggedMessages = [];
         const origInfo = console.info;
@@ -354,27 +387,27 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
                 }
             });
 
-            // Save solely via argus_user_profile (no legacy argus_emergency_contact key)
             storage.set('argus_user_profile', JSON.stringify({
                 displayName: 'Ravi Kumar',
                 emergencyContacts: [
-                    { name: 'Primary', phone: '63049 82511', isTestMode: true },
-                    { name: 'Backup', phone: '97016-37711', isTestMode: true }
+                    { name: 'Primary', phone: '63049 82511', isTestMode: false },
+                    { name: 'Backup', phone: '97016-37711', isTestMode: false }
                 ]
             }));
 
-            const sent = await controller.triggerEmergencySOS();
+            const sent = await controller.triggerEmergencySOS({ immediate: true, triggerMethod: 'manual' });
             assert.equal(sent, true);
-            assert.deepEqual(postedBody, {
-                user_name: 'Ravi Kumar',
-                location: '14.4,79.9',
-                contact_1: '+916304982511',
-                contact_2: '+919701637711'
-            });
+            assert.equal(postedBody.user.name, 'Ravi Kumar');
+            assert.equal(postedBody.emergency_contacts.primary, '+916304982511');
+            assert.equal(postedBody.emergency_contacts.secondary, '+919701637711');
+            assert.equal(postedBody.location.latitude, 14.4);
+            assert.equal(postedBody.location.longitude, 79.9);
+            assert.equal(postedBody.location.availability, 'live');
+            assert.equal(postedBody.test_mode, false);
 
             const combinedLogs = loggedMessages.join('\n');
             assert.ok(combinedLogs.includes('https://preampareesh.app.n8n.cloud/webhook/trigger-sos'));
-            assert.ok(combinedLogs.includes('200'));
+            assert.ok(combinedLogs.includes('status=200'));
             assert.equal(combinedLogs.includes('Ravi Kumar'), false);
             assert.equal(combinedLogs.includes('6304982511'), false);
             assert.equal(combinedLogs.includes('9701637711'), false);
@@ -386,7 +419,7 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
         }
     });
 
-    await t.test('10. triggerEmergencySOS dispatches immediately without 5s countdown when contacts exist, and opens setup otherwise', async () => {
+    await t.test('10. triggerEmergencySOS respects 5s cancellation flow when contacts exist, and opens setup when missing', async () => {
         const missingSetup = setupMockDOM({ hasGeo: true });
         const resultNoContact = await missingSetup.controller.triggerEmergencySOS();
         assert.equal(resultNoContact, false);
@@ -406,10 +439,15 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
             name: 'Guardian',
             phone: '+916304982511'
         }));
-        const dispatched = await readySetup.controller.triggerEmergencySOS();
-        assert.equal(dispatched, true);
-        assert.equal(fetchCount, 1);
+
+        // Opens 5s countdown by default; canceling aborts with ZERO webhook calls
+        const startedCountdown = await readySetup.controller.triggerEmergencySOS({ triggerMethod: 'manual' });
+        assert.equal(startedCountdown, true);
+        assert.equal(readySetup.controller._hasActiveTimer(), true);
+        assert.equal(fetchCount, 0);
+        readySetup.controller.cancelSOS(true);
         assert.equal(readySetup.controller._hasActiveTimer(), false);
+        assert.equal(fetchCount, 0);
     });
 
     await t.test('11. Clearing secondary contact removes stale contact_2 from synced profile', () => {
@@ -446,18 +484,19 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
         });
 
         const res = await controller.acquireDeviceLocation(100);
+        assert.equal(res.availability, 'cached');
         assert.equal(res.isCached, true);
         assert.equal(res.location.latitude, 17.4);
         assert.equal(res.location.longitude, 78.5);
     });
 
-    await t.test('13. Shake detection requires sustained multi-peak high-G motion and ignores single bumps', async () => {
-        let fetchCount = 0;
+    await t.test('13. Shake detection requires sustained multi-peak high-G motion and uses shake trigger_method', async () => {
+        let capturedTriggerMethod = null;
         const { controller, storage } = setupMockDOM({
             hasGeo: true,
-            fetchImpl: async () => {
-                fetchCount++;
-                return { ok: true, status: 200, json: async () => ({}) };
+            fetchImpl: async (_url, opts) => {
+                capturedTriggerMethod = JSON.parse(opts.body).trigger_method;
+                return { ok: true, status: 200, json: async () => ({ success: true }) };
             }
         });
         storage.set('argus_emergency_contact', JSON.stringify({
@@ -465,18 +504,188 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
             phone: '+916304982511'
         }));
 
-        // Mild motion and single bump should not trigger SOS
         assert.equal(controller._handleDeviceMotion({ acceleration: { x: 2, y: 1, z: 3 } }, { nowMs: 1000 }), false);
         assert.equal(controller._handleDeviceMotion({ acceleration: { x: 25, y: 0, z: 0 } }, { nowMs: 1200 }), false);
-        // Sub-120ms debounce duplicate should not double-count
         assert.equal(controller._handleDeviceMotion({ acceleration: { x: -24, y: 0, z: 0 } }, { nowMs: 1250 }), false);
-        // Second real shake peak -> still needs 3rd peak
         assert.equal(controller._handleDeviceMotion({ acceleration: { x: -25, y: 2, z: 0 } }, { nowMs: 1450 }), false);
-        assert.equal(fetchCount, 0);
+        assert.equal(controller._hasActiveTimer(), false);
 
-        // Third real shake peak -> triggers SOS dispatch
+        // 3rd real shake peak starts SOS confirmation workflow with trigger_method='shake'
         assert.equal(controller._handleDeviceMotion({ acceleration: { x: 24, y: 5, z: 0 } }, { nowMs: 1700 }), true);
-        await new Promise((r) => setTimeout(r, 25));
-        assert.equal(fetchCount, 1);
+        assert.equal(controller._hasActiveTimer(), true);
+        assert.equal(controller._getPendingContext().triggerMethod, 'shake');
+
+        const ok = await controller.executeSOSDispatch();
+        assert.equal(ok, true);
+        assert.equal(capturedTriggerMethod, 'shake');
+    });
+
+    await t.test('14. Handles 404/401/403/400/429 without wasteful retries, distinguishes receipt vs delivery, and rejects invalid JSON', async () => {
+        for (const statusCode of [400, 401, 403, 404, 429]) {
+            let calls = 0;
+            const { controller } = setupMockDOM({
+                fetchImpl: async () => {
+                    calls++;
+                    return { ok: false, status: statusCode, text: async () => JSON.stringify({ message: `Err ${statusCode}` }) };
+                }
+            });
+            const res = await controller.sendSOS('Ravi', null, null, '6304982511', '', {
+                retryDelaysMs: [10, 20],
+                sleepFn: async () => {}
+            });
+            assert.equal(res.ok, false);
+            assert.equal(res.status, statusCode);
+            assert.equal(calls, 1, `HTTP ${statusCode} must fail immediately without retry`);
+        }
+
+        // Invalid JSON response on HTTP 200 fails safely instead of pretending success
+        const badJsonEnv = setupMockDOM({
+            fetchImpl: async () => ({
+                ok: true,
+                status: 200,
+                headers: { get: () => 'application/json' },
+                text: async () => '{broken-json'
+            })
+        });
+        const badJsonRes = await badJsonEnv.controller.sendSOS('Ravi', null, null, '6304982511', '');
+        assert.equal(badJsonRes.ok, false);
+        assert.ok(badJsonRes.error.includes('Invalid JSON'));
+
+        // HTTP 202 vs explicit delivered=true + unavailable GPS status message
+        const unavailableEnv = setupMockDOM({
+            hasGeo: false,
+            fetchImpl: async () => ({
+                ok: true,
+                status: 202,
+                text: async () => JSON.stringify({ success: true, message: 'SOS event queued' })
+            })
+        });
+        unavailableEnv.storage.set('argus_emergency_contact', JSON.stringify({ name: 'Contact', phone: '+916304982511' }));
+        await unavailableEnv.controller.executeSOSDispatch();
+        const badgeText = unavailableEnv.elements.get('sos-result-badge').children.map((c) => c.textContent).join(' ');
+        assert.ok(badgeText.includes('SOS RECEIVED BY AUTOMATION'));
+        assert.ok(badgeText.includes('Location unavailable; SOS request received by automation.'));
+
+        // Explicit delivered=true sets delivered status
+        const deliveredEnv = setupMockDOM({
+            hasGeo: true,
+            fetchImpl: async () => ({
+                ok: true,
+                status: 200,
+                text: async () => JSON.stringify({ success: true, delivered: true })
+            })
+        });
+        const deliveredRes = await deliveredEnv.controller.sendSOS('Ravi', 14.4, 79.9, '6304982511', '');
+        assert.equal(deliveredRes.ok, true);
+        assert.equal(deliveredRes.deliveryState, 'delivered');
+
+        // Duplicate event_id suppression after completion
+        const dupRes = await deliveredEnv.controller.sendSOS({ eventId: deliveredRes.event_id, userName: 'Ravi', contact1: '6304982511' });
+        assert.equal(dupRes.duplicateSuppressed, true);
+        assert.equal(dupRes.attempts, 0);
+    });
+
+    await t.test('15. Safe Test Mode routes test_mode:true / test endpoint cleanly and /api/config exposes SOS_WEBHOOK_URL without secrets', async () => {
+        let capturedUrl = '';
+        let capturedBody = null;
+        const { controller } = setupMockDOM({
+            hasGeo: false,
+            fetchImpl: async (url, opts) => {
+                capturedUrl = url;
+                capturedBody = JSON.parse(opts.body);
+                return { ok: true, status: 200, text: async () => JSON.stringify({ success: true, event_id: capturedBody.event_id }) };
+            }
+        });
+
+        const ok = await controller.triggerSafeTestSOS({ immediate: true, useTestWebhookUrl: true });
+        assert.equal(ok, true);
+        assert.equal(capturedUrl, 'https://preampareesh.app.n8n.cloud/webhook-test/trigger-sos');
+        assert.equal(capturedBody.test_mode, true);
+        assert.equal(capturedBody.trigger_method, 'test');
+
+        // Verify /api/config handler exposes public SOS_WEBHOOK_URL without leaking secrets
+        const configHandler = require('../api/config.js');
+        const prevUrl = process.env.SOS_WEBHOOK_URL;
+        const prevGemini = process.env.GEMINI_API_KEY;
+        process.env.SOS_WEBHOOK_URL = 'https://example.n8n.cloud/webhook/custom-sos';
+        process.env.GEMINI_API_KEY = 'secret-must-never-leak';
+        try {
+            let statusCode = 0;
+            let jsonBody = null;
+            const mockReq = { method: 'GET', headers: { origin: 'http://localhost:3000' } };
+            const mockRes = {
+                setHeader: () => {},
+                status: (s) => { statusCode = s; return mockRes; },
+                json: (b) => { jsonBody = b; return mockRes; },
+                end: () => {}
+            };
+            await configHandler(mockReq, mockRes);
+            assert.equal(statusCode, 200);
+            assert.equal(jsonBody.sosWebhookUrl, 'https://example.n8n.cloud/webhook/custom-sos');
+            assert.equal(jsonBody.sosWebhookTestUrl, 'https://example.n8n.cloud/webhook-test/custom-sos');
+            assert.equal(JSON.stringify(jsonBody).includes('secret-must-never-leak'), false);
+        } finally {
+            if (prevUrl === undefined) delete process.env.SOS_WEBHOOK_URL;
+            else process.env.SOS_WEBHOOK_URL = prevUrl;
+            if (prevGemini === undefined) delete process.env.GEMINI_API_KEY;
+            else process.env.GEMINI_API_KEY = prevGemini;
+        }
+    });
+
+    await t.test('16. Local HTTP server end-to-end POST test verifies real wire payload and JSON response handling', async () => {
+        const http = require('node:http');
+        const receivedPayloads = [];
+        const server = http.createServer((req, res) => {
+            if (req.method === 'POST' && req.url === '/webhook/trigger-sos') {
+                let raw = '';
+                req.on('data', (chunk) => { raw += chunk; });
+                req.on('end', () => {
+                    const parsed = JSON.parse(raw);
+                    receivedPayloads.push({ headers: req.headers, body: parsed });
+                    res.writeHead(200, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: true,
+                        event_id: parsed.event_id,
+                        message: 'SOS event received'
+                    }));
+                });
+                return;
+            }
+            res.writeHead(404);
+            res.end();
+        });
+
+        await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+        const port = server.address().port;
+        try {
+            const { controller } = setupMockDOM({ hasGeo: false, fetchImpl: nativeFetch });
+            const localRes = await controller.sendSOS({
+                userName: 'Prem',
+                lat: 14.1466,
+                lng: 79.8506,
+                accuracy: 15,
+                contact1: '63049 82511',
+                contact2: '97016 37711',
+                triggerMethod: 'voice',
+                triggerPhrase: 'Hey Argus, help',
+                testMode: true,
+                webhookUrl: `http://127.0.0.1:${port}/webhook/trigger-sos`,
+                retryDelaysMs: [],
+                fetchImpl: nativeFetch
+            });
+            assert.equal(localRes.ok, true);
+            assert.equal(localRes.status, 200);
+            assert.equal(receivedPayloads.length, 1);
+            assert.equal(receivedPayloads[0].headers['content-type'], 'application/json');
+            assert.equal(receivedPayloads[0].body.trigger_method, 'voice');
+            assert.equal(receivedPayloads[0].body.trigger_phrase, 'Hey Argus, help');
+            assert.equal(receivedPayloads[0].body.test_mode, true);
+            assert.equal(receivedPayloads[0].body.user.name, 'Prem');
+            assert.equal(receivedPayloads[0].body.emergency_contacts.primary, '+916304982511');
+            assert.equal(receivedPayloads[0].body.emergency_contacts.secondary, '+919701637711');
+            assert.equal(localRes.data.event_id, receivedPayloads[0].body.event_id);
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+        }
     });
 });

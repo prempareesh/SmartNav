@@ -466,16 +466,33 @@ describe('6. Voice-Command Integration & Companion Controller (Phase D)', () => 
       assert.equal(emergencyTriggered, true, 'Emergency action must call triggerEmergencySOS');
     }
 
-    // Immediate voice dispatch without waiting for TTS completion or overwriting live SOS audio
+    // Voice SOS ("Emergency SOS" and "Hey Argus, help") triggers SOS with triggerMethod='voice' while keeping "help me walk" in PathGuide
     let legacySpeechCalled = false;
+    let capturedSosMeta = null;
+    mockWindow.triggerEmergencySOS = (meta) => {
+      emergencyTriggered = true;
+      capturedSosMeta = meta || null;
+    };
     controller.speechService = {
       speak: () => { legacySpeechCalled = true; },
       stopListening: () => {}
     };
     emergencyTriggered = false;
     controller.processVoiceCommand('Emergency SOS');
-    assert.equal(emergencyTriggered, true, 'Voice SOS must dispatch immediately at t=0 without waiting 3s for TTS');
-    assert.equal(legacySpeechCalled, false, 'Must let triggerEmergencySOS speak live status instead of stale 5s-cancel prompt');
+    assert.equal(emergencyTriggered, true, 'Voice SOS must invoke triggerEmergencySOS immediately at t=0 without waiting 3s for TTS');
+    assert.equal(legacySpeechCalled, false, 'Must let triggerEmergencySOS speak live status cleanly');
+    assert.equal(capturedSosMeta && capturedSosMeta.triggerMethod, 'voice');
+    assert.equal(capturedSosMeta && capturedSosMeta.triggerPhrase, 'Emergency SOS');
+
+    emergencyTriggered = false;
+    capturedSosMeta = null;
+    controller.isListeningWakeWord = true;
+    controller.handleWakeSpeechResult('Hey Argus, help', true);
+    assert.equal(emergencyTriggered, true, '"Hey Argus, help" must invoke SOS confirmation via centralized SOS controller');
+    assert.equal(capturedSosMeta && capturedSosMeta.triggerMethod, 'voice');
+
+    const walkMatch = controller._resolveCommand(controller._normalizeCommand('help me walk'), 'help me walk');
+    assert.equal(walkMatch && walkMatch.id, 'pathguide', '"help me walk" must stay navigation, never trigger SOS');
   });
 
   test('resolves Profile Setup commands and opens profile modal safely', () => {
