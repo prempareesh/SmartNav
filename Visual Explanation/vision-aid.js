@@ -346,7 +346,12 @@
         confidenceInfo.innerText = 'Connecting to Vision AI Gateway...';
         const currentLang = localStorage.getItem('argus_language_preference') || 'en';
 
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        let timeoutId = null;
         try {
+            if (controller) {
+                timeoutId = setTimeout(() => controller.abort(), 10500);
+            }
             const response = await fetch('/api/vision', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -354,9 +359,15 @@
                     image: imageBase64,
                     mode: currentMode,
                     customPrompt: customQuestion || '',
-                    language: currentLang
-                })
+                    language: currentLang,
+                    preferProvider: 'gemini'
+                }),
+                signal: controller ? controller.signal : undefined
             });
+            if (timeoutId) {
+                clearTimeout(timeoutId);
+                timeoutId = null;
+            }
 
             if (response.ok) {
                 const data = await response.json();
@@ -382,6 +393,11 @@
             aiEngineTag.innerText = 'Offline Mode';
             const localFallback = await runLocalDetectionFallback();
             return `Network error contacting Vision AI: ${networkErr.message}.\n\n${localFallback}`;
+        } finally {
+            if (timeoutId) {
+                clearTimeout(timeoutId);
+                timeoutId = null;
+            }
         }
     }
 

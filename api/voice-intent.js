@@ -1,6 +1,8 @@
 /**
  * Vercel Serverless Function: /api/voice-intent
- * Secure server-side Gemini intent classification for SmartNav (Argus.AI).
+ * AI-first multilingual voice understanding for SmartNav (Argus.AI).
+ * Supports BOTH direct audio transcription + language detection + intent classification
+ * in a single Gemini call, AND text transcript intent classification.
  * Primary: gemini-3.5-flash-lite | Fallback: gemini-3.5-flash
  */
 
@@ -16,32 +18,38 @@ const {
 loadLocalEnv('GEMINI_API_KEY');
 
 const GEMINI_MODELS = [
-    'gemini-3.5-flash-lite',
-    'gemini-3.5-flash'
+    'gemini-3.5-flash',
+    'gemini-3.5-flash-lite'
 ];
 
-const ALLOWED_ACTIONS = new Set([
-    'open_module',
-    'ask_vision',
-    'general_help',
-    'clarify',
-    'unknown',
-    'cancel',
+const DEFAULT_INTENT_BUDGET = {
+    overallTimeoutMs: 8800,
+    audioPrimaryMs: 6200,
+    textPrimaryMs: 5800,
+    fallbackMaxMs: 5200,
+    minRemainingMs: 1200
+};
+
+const ALLOWED_INTENTS = new Set([
+    'visual_question',
+    'describe_scene',
+    'count_objects',
+    'read_text',
+    'navigation',
+    'object_detection',
+    'queue_analysis',
+    'camera_check',
+    'night_vision',
+    'general_question',
+    'language_switch',
     'open_profile',
-    'trigger_sos'
+    'clarification',
+    'cancel',
+    'sos_confirmation'
 ]);
 
 const ALLOWED_MODULES = new Set([
-    'pathguide',
-    'object_detection',
-    'vision_aid',
-    'queue_detector',
-    'optima_vision',
-    'night_vision',
-    'none'
-]);
-
-const ASSISTIVE_MODULES = new Set([
+    'none',
     'pathguide',
     'object_detection',
     'vision_aid',
@@ -50,61 +58,89 @@ const ASSISTIVE_MODULES = new Set([
     'night_vision'
 ]);
 
-const ALLOWED_TASKS = new Set([
-    'none',
-    'navigate',
-    'detect_objects',
-    'identify_medicine',
-    'read_text',
-    'describe_scene',
-    'ask_question',
-    'detect_queue',
-    'check_visibility',
-    'night_mode',
-    'emergency_sos',
-    'open_profile'
+const ALLOWED_VISION_MODES = new Set(['scene', 'medicine', 'document', 'navigation']);
+const ALLOWED_LANGUAGES = new Set(['en', 'te', 'hi']);
+
+const ALLOWED_AUDIO_MIMES = new Set([
+    'audio/webm',
+    'audio/ogg',
+    'audio/mp4',
+    'audio/mpeg',
+    'audio/mp3',
+    'audio/wav',
+    'audio/x-wav',
+    'audio/aac',
+    'audio/x-m4a'
 ]);
 
-const ALLOWED_LANGUAGES = new Set(['en', 'te', 'hi']);
+const MAX_AUDIO_BASE64_LENGTH = 4 * 1024 * 1024; // ~3 MB raw audio (~30-60s voice note)
+
+// Map flexible intents to legacy action/module/task fields so existing callers remain compatible
+const INTENT_COMPAT_MAP = {
+    visual_question: { action: 'ask_vision', module: 'vision_aid', task: 'ask_question' },
+    describe_scene: { action: 'ask_vision', module: 'vision_aid', task: 'describe_scene' },
+    count_objects: { action: 'ask_vision', module: 'vision_aid', task: 'ask_question' },
+    read_text: { action: 'ask_vision', module: 'vision_aid', task: 'read_text' },
+    navigation: { action: 'open_module', module: 'pathguide', task: 'navigate' },
+    object_detection: { action: 'open_module', module: 'object_detection', task: 'detect_objects' },
+    queue_analysis: { action: 'open_module', module: 'queue_detector', task: 'detect_queue' },
+    camera_check: { action: 'open_module', module: 'optima_vision', task: 'check_visibility' },
+    night_vision: { action: 'open_module', module: 'night_vision', task: 'night_mode' },
+    general_question: { action: 'general_help', module: 'none', task: 'none' },
+    language_switch: { action: 'general_help', module: 'none', task: 'none' },
+    open_profile: { action: 'open_profile', module: 'none', task: 'open_profile' },
+    clarification: { action: 'clarify', module: 'none', task: 'none' },
+    cancel: { action: 'cancel', module: 'none', task: 'none' },
+    sos_confirmation: { action: 'trigger_sos', module: 'none', task: 'emergency_sos' }
+};
 
 const DEFAULT_PROMPTS = {
     en: {
-        clarify: 'Could you please repeat that? You can ask me to navigate, identify objects, read text or medicine, check a queue, check camera visibility, or turn on night vision.',
-        help: 'I am Argus, your SmartNav assistant. Ask naturally to navigate safely, identify objects or people, read text or medicines, check queues, inspect camera quality, or turn on night vision.'
+        clarify: 'Could you please repeat that? You can ask me anything about what is in front of you, ask to read text or medicines, or ask for walking guidance.',
+        help: 'I am Argus, your SmartNav assistant. Ask naturally in English, Telugu, or Hindi about what is around you, how many people are ahead, or ask to navigate safely.'
     },
     te: {
-        clarify: 'దయచేసి మళ్లీ చెప్పండి. దారి చూపమని, వస్తువులను గుర్తించమని, టెక్స్ట్ లేదా మందులు చదవమని, క్యూ చూడమని, లేదా నైట్ విజన్ ఆన్ చేయమని అడగవచ్చు.',
-        help: 'నేను ఆర్గస్. మీరు నడవడానికి దారి, ఎదురుగా ఉన్న వస్తువులు, మందులు లేదా టెక్స్ట్ చదవడం, క్యూ, కెమెరా నాణ్యత, లేదా నైట్ విజన్ గురించి సహజంగా అడగవచ్చు.'
+        clarify: 'దయచేసి మళ్లీ చెప్పండి. మీ ముందు ఏముందో, ఎంతమంది ఉన్నారో, లేదా మందులు/టెక్స్ట్ చదవమని నన్ను అడగవచ్చు.',
+        help: 'నేను ఆర్గస్. మీ చుట్టూ ఏముంది, ఎదురుగా ఎంతమంది ఉన్నారు, లేదా దారి చూపమని తెలుగులో సహజంగా అడగవచ్చు.'
     },
     hi: {
-        clarify: 'कृपया दोबारा बोलें। आप रास्ता बताने, वस्तु पहचानने, टेक्स्ट या दवाई पढ़ने, कतार जांचने, कैमरा जांचने या नाइट विज़न चालू करने के लिए कह सकते हैं।',
-        help: 'मैं आर्गस हूँ। आप सुरक्षित चलने, सामने की वस्तुएं पहचानने, दवाई या टेक्स्ट पढ़ने, कतार गिनने, कैमरा गुणवत्ता या नाइट विज़न के लिए स्वाभाविक रूप से पूछ सकते हैं।'
+        clarify: 'कृपया दोबारा बोलें। आप मुझसे पूछ सकते हैं कि आपके सामने क्या है, कितने लोग हैं, या टेक्स्ट/दवाई पढ़ने के लिए कह सकते हैं।',
+        help: 'मैं आर्गस हूँ। आप हिंदी, तेलुगु या अंग्रेज़ी में स्वाभाविक रूप से पूछ सकते हैं कि आसपास क्या है, रास्ते में कोई रुकावट है या नहीं।'
     }
 };
 
-const SYSTEM_INSTRUCTION = `You are the voice intent classifier for SmartNav (assistant name: Argus.AI), an accessibility companion for blind and visually impaired users.
-Classify the user's natural-language request (English, Telugu, Hindi, or mixed-language, possibly with minor speech-to-text typos) into a strict JSON intent object.
+const SYSTEM_INSTRUCTION = `You are the conversational AI brain for SmartNav (assistant name: Argus.AI), a voice-first accessibility companion for blind and visually impaired users.
+Understand the user's natural meaning from either spoken audio or text in English ("en"), Telugu ("te"), Hindi ("hi"), or mixed speech. Never require the user to memorize module names.
 
-AVAILABLE MODULES (choose ONLY from these exact module IDs):
-1. "pathguide" — walking guidance, obstacle avoidance, path safety, safe navigation ("help me walk", "obstacles ahead", "నాకు దారి చూపించు", "रास्ता बताओ").
-2. "object_detection" — identifying nearby objects or people in front ("who is in front of me", "tell me what object I am holding", "నా ముందు ఎవరు ఉన్నారు", "मेरे सामने कौन है").
-3. "vision_aid" — visual scene explanations, reading printed text/boards/documents, medicine/package/label identification, answering visual questions ("what medicine is this", "read this packet", "explain what is happening around me").
-   - Use action "ask_vision" or "open_module" with task "identify_medicine", "read_text", "describe_scene", or "ask_question".
-4. "queue_detector" — detecting queues, waiting lines, or counting people waiting ("is there a queue", "how many people are waiting", "లైన్లో ఎంతమంది ఉన్నారు", "कतार में कितने लोग हैं").
-5. "optima_vision" — checking whether the camera sees clearly, blur, brightness, lens obstruction ("check if camera sees clearly", "is lens blurry").
-6. "night_vision" — ONLY when the user mentions darkness, low light, night mode, or wanting to see in the dark ("cannot see in this darkness", "turn on night vision", "చీకటిగా ఉంది", "अंधेरा है"). Keep distinct from "pathguide".
+If audio is supplied:
+1. Accurately transcribe the spoken words into "transcript".
+2. Identify the actual spoken language ("detectedLanguage": "en" | "te" | "hi"). If audio is silent or unintelligible, set transcript="" and intent="clarification".
 
-OTHER ACTIONS:
-- "open_profile": opening or editing user profile or language settings.
-- "trigger_sos": ONLY for explicit danger or emergency help requests ("I am in danger", "emergency SOS", "call emergency contact"). NEVER classify casual "help" or unclear speech as SOS.
-- "general_help": user asks what Argus can do.
-- "cancel": user asks to stop/cancel listening or speech.
-- "clarify" / "unknown": ambiguous, empty, or off-topic speech (set module="none").
+INTENT CATEGORIES (choose the single best fit):
+- "visual_question": User asks a specific question about their surroundings, people, medicine, food, colors, or follows up on the previous view (e.g. "How many people are in front of me?", "What about on my left?", "What medicine is this?", "Is there someone on my left?").
+- "describe_scene": User wants a general description of the environment/surroundings (e.g. "What does my surroundings look like?", "Can you describe this place?", "Tell me what is happening around me.").
+- "count_objects": User explicitly asks to count people or items ahead ("How many persons are there?").
+- "read_text": User asks to read printed text, packet, board, label, or document ("Read the text in front of me.", "What is written on this board?").
+- "navigation": User wants continuous walking guidance or obstacle avoidance mode ("Help me walk safely", "Is anything blocking my path?").
+- "object_detection": User asks to open live continuous object detection mode.
+- "queue_analysis": User asks about a waiting line or queue tracker ("Is there a queue?").
+- "camera_check": User asks to inspect camera lens clarity, blur, or hardware visibility.
+- "night_vision": User mentions darkness or low light and wants Night Vision enabled.
+- "language_switch": User asks to switch or answer in English, Telugu, or Hindi ("Tell me in Telugu", "हिंदी में बोलो", "తెలుగులో చెప్పు"). Set responseLanguage to the requested language.
+- "general_question": User asks a general knowledge or assistant capability question not requiring camera ("What can you do?", "Who are you?"). Provide a helpful concise answer directly in "response".
+- "open_profile": User wants to open/edit their profile or emergency contact settings.
+- "clarification": Unclear, silent, or ambiguous input. Ask a short, polite clarifying question.
+- "cancel": User asks to stop/cancel.
+- "sos_confirmation": ONLY when the user explicitly states they are in danger or asks for Emergency SOS / calling their emergency contact. NEVER trigger on casual "help" questions.
 
-LANGUAGE & RESPONSE RULES:
-- Respond in the requested language ("en" = concise natural English, "te" = concise natural Telugu, "hi" = concise natural Hindi).
-- Keep "response" short, clear, polite, and screen-reader/TTS friendly (1 short sentence, no markdown).
-- Never output URLs, code, or executable instructions.`;
+RESPONSE & VISUAL PROMPT RULES:
+- Set "responseLanguage" to the language the user asked for (if switching language) or the language they spoke ("detectedLanguage").
+- For visual intents ("visual_question", "describe_scene", "count_objects", "read_text"):
+  - Populate "visionMode" ("medicine" for medicine/pills/bottles, "document" for reading text/boards/signs, "navigation" for path obstacles, else "scene").
+  - Populate "visionPrompt" with the complete, self-contained question for the vision AI (resolving follow-ups using conversationHistory, e.g. if previous turn asked about people in front and user now asks "What about on my left?", set visionPrompt="Look at the left side of the image: who or what is on the user's left?").
+  - Keep "response" as a short acknowledgment in responseLanguage (1 brief sentence, no markdown).
+- For "general_question" or "clarification", put the actual spoken answer in "response" in responseLanguage (concise, 1-2 short natural sentences, no markdown).
+- Never invent visual observations, never include URLs or code.`;
 
 function normalizeLanguage(lang) {
     const raw = String(lang || 'en').toLowerCase().trim();
@@ -113,7 +149,7 @@ function normalizeLanguage(lang) {
     return 'en';
 }
 
-function sanitizePlainText(text, maxLen = 220) {
+function sanitizePlainText(text, maxLen = 280) {
     return String(text || '')
         .replace(/<[^>]*>/g, '')
         .replace(/[*#_~`]/g, '')
@@ -122,76 +158,176 @@ function sanitizePlainText(text, maxLen = 220) {
         .slice(0, maxLen);
 }
 
+function parseAudioInput(audioRaw, mimeRaw) {
+    if (!audioRaw || typeof audioRaw !== 'string') {
+        return { present: false };
+    }
+    let mime = String(mimeRaw || '').toLowerCase().split(';')[0].trim();
+    let base64Data = audioRaw.trim();
+
+    if (base64Data.startsWith('data:')) {
+        const match = base64Data.match(/^data:([^;,]+)(?:;[^,]*)?;base64,(.+)$/i);
+        if (!match) {
+            return { present: true, valid: false, status: 400, error: 'Invalid audio data URL format.' };
+        }
+        mime = match[1].toLowerCase().trim();
+        base64Data = match[2].trim();
+    }
+
+    if (!ALLOWED_AUDIO_MIMES.has(mime)) {
+        return { present: true, valid: false, status: 400, error: `Unsupported audio format: ${mime || 'unknown'}.` };
+    }
+    if (base64Data.length < 32) {
+        return { present: true, valid: false, status: 400, error: 'Audio payload is empty.' };
+    }
+    if (base64Data.length > MAX_AUDIO_BASE64_LENGTH) {
+        return { present: true, valid: false, status: 413, error: 'Audio recording too large. Keep voice requests under 3 MB.' };
+    }
+    if (!/^[A-Za-z0-9+/=\s]+$/.test(base64Data)) {
+        return { present: true, valid: false, status: 400, error: 'Invalid base64 audio encoding.' };
+    }
+    return { present: true, valid: true, mimeType: mime, data: base64Data.replace(/\s+/g, '') };
+}
+
+function sanitizeHistory(history) {
+    if (!Array.isArray(history)) return [];
+    return history
+        .slice(-4)
+        .filter((item) => item && typeof item === 'object')
+        .map((item) => ({
+            role: item.role === 'assistant' ? 'assistant' : 'user',
+            text: sanitizePlainText(item.text, 200)
+        }))
+        .filter((item) => item.text.length > 0);
+}
+
 /**
  * Validates and normalizes untrusted model JSON into a safe SmartNav intent object.
+ * Supports both new flexible schema (`intent`, `detectedLanguage`, `responseLanguage`,
+ * `targetModule`, `visionMode`, `visionPrompt`) and legacy compat fields (`action`, `module`, `task`).
  */
-function validateIntentPayload(raw, requestedLang = 'en') {
-    const safeLang = normalizeLanguage(requestedLang);
+function validateIntentPayload(raw, requestedLang = 'en', fallbackTranscript = '') {
+    const safeReqLang = normalizeLanguage(requestedLang);
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
         return {
+            intent: 'clarification',
             action: 'clarify',
             module: 'none',
+            targetModule: 'none',
             task: 'none',
-            language: safeLang,
+            visionMode: 'scene',
+            visionPrompt: '',
+            transcript: sanitizePlainText(fallbackTranscript, 500),
+            language: safeReqLang,
+            detectedLanguage: safeReqLang,
+            responseLanguage: safeReqLang,
             confidence: 0,
-            response: DEFAULT_PROMPTS[safeLang].clarify
+            response: DEFAULT_PROMPTS[safeReqLang].clarify
         };
     }
 
-    let action = ALLOWED_ACTIONS.has(raw.action) ? raw.action : 'clarify';
-    let mod = ALLOWED_MODULES.has(raw.module) ? raw.module : 'none';
-    let task = ALLOWED_TASKS.has(raw.task) ? raw.task : 'none';
-    const language = ALLOWED_LANGUAGES.has(raw.language) ? raw.language : safeLang;
+    // Support both new `intent` field and legacy `action`/`module` input for compatibility
+    let intent = ALLOWED_INTENTS.has(raw.intent) ? raw.intent : null;
+    if (!intent) {
+        if (raw.action === 'open_module' || raw.action === 'ask_vision') {
+            if (raw.module === 'pathguide') intent = 'navigation';
+            else if (raw.module === 'object_detection') intent = 'object_detection';
+            else if (raw.module === 'queue_detector') intent = 'queue_analysis';
+            else if (raw.module === 'optima_vision') intent = 'camera_check';
+            else if (raw.module === 'night_vision') intent = 'night_vision';
+            else if (raw.module === 'vision_aid') {
+                intent = raw.task === 'read_text' ? 'read_text' : raw.task === 'describe_scene' ? 'describe_scene' : 'visual_question';
+            } else {
+                intent = 'clarification';
+            }
+        } else if (raw.action === 'trigger_sos') {
+            intent = 'sos_confirmation';
+        } else if (raw.action === 'open_profile') {
+            intent = 'open_profile';
+        } else if (raw.action === 'general_help') {
+            intent = 'general_question';
+        } else if (raw.action === 'cancel') {
+            intent = 'cancel';
+        } else {
+            intent = 'clarification';
+        }
+    }
 
     let confidence = Number(raw.confidence);
     if (!Number.isFinite(confidence)) confidence = 0;
     confidence = Math.max(0, Math.min(1, confidence));
 
-    // Reject module actions if module is not one of the 6 approved modules
-    if ((action === 'open_module' || action === 'ask_vision') && !ASSISTIVE_MODULES.has(mod)) {
-        action = 'clarify';
-        mod = 'none';
-        task = 'none';
+    // Safety guard: never trigger SOS on low confidence
+    if (intent === 'sos_confirmation' && confidence < 0.75) {
+        intent = 'clarification';
     }
 
-    // Never allow low-confidence or ambiguous SOS triggers
-    if (action === 'trigger_sos' && confidence < 0.75) {
-        action = 'clarify';
-        mod = 'none';
-        task = 'none';
+    const detectedLanguage = ALLOWED_LANGUAGES.has(raw.detectedLanguage) ? raw.detectedLanguage : safeReqLang;
+    const responseLanguage = ALLOWED_LANGUAGES.has(raw.responseLanguage)
+        ? raw.responseLanguage
+        : (ALLOWED_LANGUAGES.has(raw.language) ? raw.language : detectedLanguage);
+
+    const compat = INTENT_COMPAT_MAP[intent] || INTENT_COMPAT_MAP.clarification;
+    const isVisualInlineIntent =
+        intent === 'visual_question' ||
+        intent === 'describe_scene' ||
+        intent === 'count_objects' ||
+        intent === 'read_text';
+    let targetModule = ALLOWED_MODULES.has(raw.targetModule)
+        ? raw.targetModule
+        : (isVisualInlineIntent && ALLOWED_INTENTS.has(raw.intent) ? 'none' : compat.module);
+    if (intent === 'navigation' || intent === 'object_detection' || intent === 'queue_analysis' || intent === 'camera_check' || intent === 'night_vision') {
+        targetModule = compat.module;
+    } else if (
+        intent === 'general_question' ||
+        intent === 'language_switch' ||
+        intent === 'clarification' ||
+        intent === 'cancel' ||
+        intent === 'open_profile' ||
+        intent === 'sos_confirmation' ||
+        (isVisualInlineIntent && ALLOWED_INTENTS.has(raw.intent))
+    ) {
+        targetModule = 'none';
     }
 
-    if (action === 'open_profile') {
-        mod = 'none';
-        task = 'open_profile';
-    } else if (action === 'trigger_sos') {
-        mod = 'none';
-        task = 'emergency_sos';
-    } else if (action === 'general_help' || action === 'clarify' || action === 'unknown' || action === 'cancel') {
-        mod = 'none';
-        task = 'none';
-    }
+    const visionMode = ALLOWED_VISION_MODES.has(raw.visionMode)
+        ? raw.visionMode
+        : (intent === 'read_text' ? 'document' : 'scene');
 
-    let response = sanitizePlainText(raw.response, 240);
+    const cleanTranscript = sanitizePlainText(raw.transcript || fallbackTranscript, 500);
+    const visionPrompt = sanitizePlainText(raw.visionPrompt || cleanTranscript, 300);
+
+    let response = sanitizePlainText(raw.response, 280);
     if (!response) {
-        response = action === 'general_help'
-            ? DEFAULT_PROMPTS[safeLang].help
-            : DEFAULT_PROMPTS[safeLang].clarify;
+        response = intent === 'general_question'
+            ? DEFAULT_PROMPTS[responseLanguage].help
+            : DEFAULT_PROMPTS[responseLanguage].clarify;
     }
 
     return {
-        action,
-        module: mod,
-        task,
-        language,
+        intent,
+        action: compat.action,
+        module: targetModule,
+        targetModule,
+        task: compat.task,
+        visionMode,
+        visionPrompt,
+        transcript: cleanTranscript,
+        language: responseLanguage,
+        detectedLanguage,
+        responseLanguage,
         confidence,
         response
     };
 }
 
 let customClientFactory = null;
+let intentBudgetOverride = null;
 function _setClientFactoryForTests(factory) {
     customClientFactory = factory;
+}
+function _setBudgetForTests(budget) {
+    intentBudgetOverride = budget;
 }
 
 function getGenAIClient(apiKey) {
@@ -201,18 +337,25 @@ function getGenAIClient(apiKey) {
     return new GoogleGenAI({ apiKey });
 }
 
-function withTimeout(promise, timeoutMs) {
+async function withTimeoutAbortable(timeoutMs, runner) {
+    const controller = new AbortController();
     let timer = null;
     const timeoutPromise = new Promise((_, reject) => {
         timer = setTimeout(() => {
+            controller.abort();
             const err = new Error('Gemini intent request timed out.');
             err.name = 'AbortError';
             reject(err);
         }, timeoutMs);
     });
-    return Promise.race([promise, timeoutPromise]).finally(() => {
-        if (timer) clearTimeout(timer);
-    });
+    try {
+        return await Promise.race([runner(controller.signal), timeoutPromise]);
+    } finally {
+        if (timer) {
+            clearTimeout(timer);
+            timer = null;
+        }
+    }
 }
 
 async function handler(req, res) {
@@ -254,15 +397,32 @@ async function handler(req, res) {
     const parsed = parseJsonBody(req, res, 'Invalid JSON body.');
     if (!parsed.ok) return;
 
-    const { transcript, language = 'en', userName = '' } = parsed.body;
-    if (!transcript || typeof transcript !== 'string' || !transcript.trim()) {
-        return res.status(400).json({
+    const {
+        transcript = '',
+        audio = '',
+        audioMimeType = '',
+        language = 'en',
+        autoDetectLanguage = true,
+        conversationHistory = [],
+        userName = ''
+    } = parsed.body;
+
+    const audioCheck = parseAudioInput(audio, audioMimeType);
+    if (audioCheck.present && !audioCheck.valid) {
+        return res.status(audioCheck.status).json({
             success: false,
-            error: 'Missing required "transcript" string.'
+            error: audioCheck.error
         });
     }
 
-    const cleanTranscript = transcript.trim();
+    const cleanTranscript = typeof transcript === 'string' ? transcript.trim() : '';
+    if (!audioCheck.present && !cleanTranscript) {
+        return res.status(400).json({
+            success: false,
+            error: 'Missing required "transcript" string or "audio" payload.'
+        });
+    }
+
     if (cleanTranscript.length > 500) {
         return res.status(400).json({
             success: false,
@@ -272,60 +432,92 @@ async function handler(req, res) {
 
     const safeLang = normalizeLanguage(language);
     const cleanName = sanitizePlainText(userName, 60);
-    const userPrompt = `Preferred language: "${safeLang}"${cleanName ? ` | User name: "${cleanName}"` : ''}\nSpoken transcript: "${cleanTranscript}"`;
+    const safeHistory = sanitizeHistory(conversationHistory);
+    const historyBlock = safeHistory.length
+        ? `\nRecent conversation context:\n${safeHistory.map((h) => `${h.role}: ${h.text}`).join('\n')}`
+        : '';
+
+    const contextHeader = `User preferred language setting: "${safeLang}" | Auto-detect spoken language: ${Boolean(autoDetectLanguage)}${cleanName ? ` | User name: "${cleanName}"` : ''}${historyBlock}`;
+
+    const contents = audioCheck.present
+        ? [
+              { inlineData: { mimeType: audioCheck.mimeType, data: audioCheck.data } },
+              { text: `${contextHeader}\nTranscribe the spoken audio, detect the spoken language, and classify the user's intent.` }
+          ]
+        : `${contextHeader}\nSpoken transcript: "${cleanTranscript}"`;
 
     const ai = getGenAIClient(apiKey);
-    const OVERALL_TIMEOUT_MS = 8500; // Fits within Vercel 10s Hobby limit across both attempts
-    const PRIMARY_ATTEMPT_MS = 4500;
-    const deadline = Date.now() + OVERALL_TIMEOUT_MS;
+    const budget = { ...DEFAULT_INTENT_BUDGET, ...(intentBudgetOverride || {}) };
+    const PRIMARY_ATTEMPT_MS = audioCheck.present ? budget.audioPrimaryMs : budget.textPrimaryMs;
+    const deadline = Date.now() + budget.overallTimeoutMs;
     let lastError = null;
 
     for (let i = 0; i < GEMINI_MODELS.length; i++) {
         const modelName = GEMINI_MODELS[i];
         const remainingMs = deadline - Date.now();
-        if (remainingMs <= 250) {
+        if (remainingMs < budget.minRemainingMs) {
             lastError = { status: 504, message: 'Voice intent classification exceeded request budget.' };
             break;
         }
-        const attemptTimeoutMs = i === 0 ? Math.min(PRIMARY_ATTEMPT_MS, remainingMs) : remainingMs;
+        const attemptTimeoutMs = i === 0
+            ? Math.min(PRIMARY_ATTEMPT_MS, remainingMs)
+            : Math.min(budget.fallbackMaxMs, remainingMs);
 
         try {
-            const result = await withTimeout(
-                ai.models.generateContent({
+            const result = await withTimeoutAbortable(
+                attemptTimeoutMs,
+                (signal) => ai.models.generateContent({
                     model: modelName,
-                    contents: userPrompt,
+                    contents,
                     config: {
                         systemInstruction: SYSTEM_INSTRUCTION,
                         temperature: 0.1,
-                        maxOutputTokens: 256,
+                        maxOutputTokens: 1024,
+                        thinkingConfig: { thinkingLevel: 'MINIMAL' },
+                        abortSignal: signal,
                         responseMimeType: 'application/json',
                         responseSchema: {
                             type: Type.OBJECT,
                             properties: {
-                                action: {
+                                intent: {
                                     type: Type.STRING,
-                                    enum: Array.from(ALLOWED_ACTIONS)
+                                    enum: Array.from(ALLOWED_INTENTS)
                                 },
-                                module: {
-                                    type: Type.STRING,
-                                    enum: Array.from(ALLOWED_MODULES)
-                                },
-                                task: {
-                                    type: Type.STRING,
-                                    enum: Array.from(ALLOWED_TASKS)
-                                },
-                                language: {
+                                transcript: { type: Type.STRING },
+                                detectedLanguage: {
                                     type: Type.STRING,
                                     enum: Array.from(ALLOWED_LANGUAGES)
                                 },
+                                responseLanguage: {
+                                    type: Type.STRING,
+                                    enum: Array.from(ALLOWED_LANGUAGES)
+                                },
+                                targetModule: {
+                                    type: Type.STRING,
+                                    enum: Array.from(ALLOWED_MODULES)
+                                },
+                                visionMode: {
+                                    type: Type.STRING,
+                                    enum: Array.from(ALLOWED_VISION_MODES)
+                                },
+                                visionPrompt: { type: Type.STRING },
                                 confidence: { type: Type.NUMBER },
                                 response: { type: Type.STRING }
                             },
-                            required: ['action', 'module', 'task', 'language', 'confidence', 'response']
+                            required: [
+                                'intent',
+                                'transcript',
+                                'detectedLanguage',
+                                'responseLanguage',
+                                'targetModule',
+                                'visionMode',
+                                'visionPrompt',
+                                'confidence',
+                                'response'
+                            ]
                         }
                     }
-                }),
-                attemptTimeoutMs
+                })
             );
 
             const rawText = typeof result?.text === 'string' ? result.text.trim() : '';
@@ -342,7 +534,7 @@ async function handler(req, res) {
                 continue;
             }
 
-            const intent = validateIntentPayload(parsedIntent, safeLang);
+            const intent = validateIntentPayload(parsedIntent, safeLang, cleanTranscript);
             return res.status(200).json({
                 success: true,
                 model: modelName,
@@ -365,10 +557,12 @@ async function handler(req, res) {
 }
 
 handler.validateIntentPayload = validateIntentPayload;
-handler.ALLOWED_ACTIONS = ALLOWED_ACTIONS;
+handler.parseAudioInput = parseAudioInput;
+handler.ALLOWED_INTENTS = ALLOWED_INTENTS;
 handler.ALLOWED_MODULES = ALLOWED_MODULES;
-handler.ASSISTIVE_MODULES = ASSISTIVE_MODULES;
 handler.GEMINI_MODELS = GEMINI_MODELS;
+handler.DEFAULT_INTENT_BUDGET = DEFAULT_INTENT_BUDGET;
 handler._setClientFactoryForTests = _setClientFactoryForTests;
+handler._setBudgetForTests = _setBudgetForTests;
 
 module.exports = handler;

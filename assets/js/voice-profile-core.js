@@ -1277,6 +1277,25 @@
     }
 
     /**
+     * Collects up to 3 non-empty trimmed transcripts from a SpeechRecognitionResult.
+     */
+    _collectAlternatives(resultList) {
+      if (!resultList || typeof resultList.length !== 'number' || resultList.length === 0) {
+        return [];
+      }
+      const maxCheck = Math.min(resultList.length, 3);
+      const out = [];
+      for (let idx = 0; idx < maxCheck; idx++) {
+        const alt = resultList[idx];
+        const text = alt && typeof alt.transcript === 'string' ? alt.transcript.trim() : '';
+        if (text && !out.includes(text)) {
+          out.push(text);
+        }
+      }
+      return out;
+    }
+
+    /**
      * Selects the best non-empty transcript across SpeechRecognitionResult alternatives.
      * Prefers higher numeric confidence when available, breaking ties toward index 0,
      * and never concatenates multiple alternatives together.
@@ -1593,12 +1612,20 @@
         }
         let interimTranscript = '';
         let finalTranscript = '';
+        const finalAlternatives = [];
 
         for (let i = event.resultIndex; i < event.results.length; ++i) {
-          const bestAlt = this._selectBestAlternative(event.results[i]);
+          const resultItem = event.results[i];
+          const bestAlt = this._selectBestAlternative(resultItem);
           if (!bestAlt) continue;
-          if (event.results[i].isFinal) {
+          if (resultItem.isFinal) {
             finalTranscript = finalTranscript ? `${finalTranscript} ${bestAlt}` : bestAlt;
+            if (isWakeWord) {
+              const alts = this._collectAlternatives(resultItem);
+              for (const a of alts) {
+                if (!finalAlternatives.includes(a)) finalAlternatives.push(a);
+              }
+            }
           } else {
             interimTranscript = interimTranscript ? `${interimTranscript} ${bestAlt}` : bestAlt;
           }
@@ -1609,7 +1636,11 @@
             this.stopListening();
           }
           if (this.onResultCallback) {
-            this.onResultCallback(finalTranscript.trim(), true);
+            this.onResultCallback(
+              finalTranscript.trim(),
+              true,
+              finalAlternatives.length > 0 ? finalAlternatives : undefined
+            );
           }
         } else if (interimTranscript.trim()) {
           if (this.onResultCallback) {
@@ -1678,6 +1709,9 @@
 
     stopListening() {
       this._clearSilenceTimer();
+      if (typeof this._activeAudioCancel === 'function') {
+        this._activeAudioCancel();
+      }
       if (this.recognition) {
         try {
           this.recognition.stop();
@@ -1688,8 +1722,254 @@
       this._broadcastListening(false);
     }
 
+    supportsAudioRecording() {
+      return Boolean(
+        typeof window !== 'undefined' &&
+        typeof window.MediaRecorder === 'function' &&
+        typeof navigator !== 'undefined' &&
+        navigator.mediaDevices &&
+        typeof navigator.mediaDevices.getUserMedia === 'function'
+      );
+    }
+
+    _getSupportedAudioMimeTypes() {
+      return [
+        'audio/webm',
+        'audio/ogg',
+        'audio/mp4',
+        'audio/mpeg',
+        'audio/mp3',
+        'audio/wav',
+        'audio/x-wav',
+        'audio/aac',
+        'audio/x-m4a'
+      ];
+    }
+
+    _selectRecorderMimeType() {
+      if (typeof window === 'undefined' || typeof window.MediaRecorder !== 'function') return '';
+      if (typeof window.MediaRecorder.isTypeSupported !== 'function') return '';
+      const candidates = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4;codecs=mp4a.40.2',
+        'audio/mp4',
+        'audio/ogg;codecs=opus',
+        'audio/ogg',
+        'audio/aac'
+      ];
+      for (const candidate of candidates) {
+        try {
+          if (window.MediaRecorder.isTypeSupported(candidate)) {
+            return candidate;
+          }
+        } catch (e) {}
+      }
+      return '';
+    }
+
+    /**
+     * Records a short voice command using MediaRecorder so Gemini can detect
+     * English, Telugu, or Hindi audio directly without browser language lock-in.
+     * Detects actual container/codec MIME without mislabeling bytes, enforces an onstop
+     * safety timeout, and always stops all microphone tracks on exit.
+     */
+    async recordAudioCommand(options = {}) {
+      if (!this.supportsAudioRecording()) {
+        return { ok: false, reason: 'unsupported', error: 'MediaRecorder not supported in this browser.' };
+      }
+      if (this.isSpeaking) {
+        return { ok: false, reason: 'busy', error: 'Assistant is speaking.' };
+      }
+
+      const maxDurationMs = Math.min(Math.max(Number(options.maxDurationMs) || 6000, 1500), 10000);
+      const onstopTimeoutMs = Math.min(Math.max(Number(options.onstopTimeoutMs) || 1500, 50), 5000);
+      const supportedBaseMimes = new Set(this._getSupportedAudioMimeTypes());
+      let stream = null;
+      let recorder = null;
+      let stopTimer = null;
+      let onstopTimer = null;
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      } catch (err) {
+        const isDenied = err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError');
+        return {
+          ok: false,
+          reason: isDenied ? 'not-allowed' : 'audio-capture',
+          error: isDenied
+            ? 'Microphone permission was denied. Please allow microphone access in your browser settings.'
+            : 'Unable to access microphone for audio recording.'
+        };
+      }
+
+      const chosenMime = this._selectRecorderMimeType();
+
+      return new Promise((resolve) => {
+        const chunks = [];
+        let settled = false;
+
+        const cleanupStream = () => {
+          if (stopTimer) {
+            clearTimeout(stopTimer);
+            stopTimer = null;
+          }
+          if (onstopTimer) {
+            clearTimeout(onstopTimer);
+            onstopTimer = null;
+          }
+          this._activeAudioRecorder = null;
+          this._activeAudioStopper = null;
+          this._activeAudioCancel = null;
+          if (stream && typeof stream.getTracks === 'function') {
+            stream.getTracks().forEach((t) => {
+              try { t.stop(); } catch (e) {}
+            });
+          }
+        };
+
+        const finishWithError = (reason, error) => {
+          if (settled) return;
+          settled = true;
+          cleanupStream();
+          this.isListening = false;
+          this._broadcastListening(false);
+          resolve({ ok: false, reason, error });
+        };
+
+        try {
+          recorder = chosenMime
+            ? new window.MediaRecorder(stream, { mimeType: chosenMime })
+            : new window.MediaRecorder(stream);
+        } catch (recErr) {
+          finishWithError('unsupported', 'Could not start audio recorder.');
+          return;
+        }
+
+        const requestStop = () => {
+          if (settled) return;
+          if (stopTimer) {
+            clearTimeout(stopTimer);
+            stopTimer = null;
+          }
+          try {
+            if (recorder && recorder.state !== 'inactive') {
+              if (!onstopTimer) {
+                onstopTimer = setTimeout(() => {
+                  finishWithError('audio-capture', 'Audio recorder timed out waiting to finalize.');
+                }, onstopTimeoutMs);
+              }
+              recorder.stop();
+            } else {
+              finishWithError('audio-capture', 'Audio recorder is inactive.');
+            }
+          } catch (e) {
+            finishWithError('audio-capture', 'Failed to stop audio recorder cleanly.');
+          }
+        };
+
+        this._activeAudioRecorder = recorder;
+        this._activeAudioStopper = requestStop;
+        this._activeAudioCancel = () => {
+          try {
+            if (recorder && recorder.state !== 'inactive') {
+              recorder.stop();
+            }
+          } catch (e) {}
+          finishWithError('cancelled', 'Audio capture cancelled.');
+        };
+
+        recorder.ondataavailable = (ev) => {
+          if (ev && ev.data && ev.data.size > 0) {
+            chunks.push(ev.data);
+          }
+        };
+
+        recorder.onerror = () => {
+          finishWithError('audio-capture', 'Audio recording failed.');
+        };
+
+        recorder.onstop = () => {
+          if (settled) return;
+          if (onstopTimer) {
+            clearTimeout(onstopTimer);
+            onstopTimer = null;
+          }
+
+          // Detect actual recorded MIME without ever relabeling bytes as a different format
+          const chunkMime = chunks.find((c) => c && typeof c.type === 'string' && c.type.trim())?.type || '';
+          const actualFullMime = String(recorder.mimeType || chunkMime || chosenMime || '').trim();
+          const baseMime = actualFullMime.split(';')[0].toLowerCase().trim();
+
+          if (!baseMime || !supportedBaseMimes.has(baseMime)) {
+            finishWithError(
+              'unsupported-format',
+              `Recorded audio format (${baseMime || 'unknown'}) is not supported.`
+            );
+            return;
+          }
+
+          const BlobCtor = typeof Blob !== 'undefined' ? Blob : window.Blob;
+          const blob = BlobCtor ? new BlobCtor(chunks, { type: actualFullMime }) : null;
+
+          if (!blob || blob.size < 128) {
+            finishWithError('no-speech', 'No audio speech captured.');
+            return;
+          }
+          if (blob.size > 3 * 1024 * 1024) {
+            finishWithError('too-large', 'Audio clip exceeded maximum 3 MB limit.');
+            return;
+          }
+
+          const ReaderCtor = typeof FileReader !== 'undefined' ? FileReader : window.FileReader;
+          if (!ReaderCtor) {
+            finishWithError('unsupported', 'FileReader unavailable.');
+            return;
+          }
+          const reader = new ReaderCtor();
+          reader.onloadend = () => {
+            if (settled) return;
+            settled = true;
+            cleanupStream();
+            this.isListening = false;
+            this._broadcastListening(false);
+            resolve({
+              ok: true,
+              audio: typeof reader.result === 'string' ? reader.result : '',
+              audioMimeType: baseMime,
+              audioFullMimeType: actualFullMime
+            });
+          };
+          reader.onerror = () => {
+            finishWithError('audio-capture', 'Failed to read recorded audio.');
+          };
+          reader.readAsDataURL(blob);
+        };
+
+        this.isListening = true;
+        this._broadcastListening(true);
+        try {
+          recorder.start();
+          stopTimer = setTimeout(requestStop, maxDurationMs);
+        } catch (startErr) {
+          finishWithError('audio-capture', 'Unable to start audio capture.');
+        }
+      });
+    }
+
+    stopAudioRecording() {
+      if (typeof this._activeAudioStopper === 'function') {
+        this._activeAudioStopper();
+        return true;
+      }
+      return false;
+    }
+
     cancel() {
       this._isDeliberateCancel = true;
+      if (typeof this._activeAudioCancel === 'function') {
+        this._activeAudioCancel();
+      }
       if (this._ttsWatchdog) {
         clearTimeout(this._ttsWatchdog);
         this._ttsWatchdog = null;

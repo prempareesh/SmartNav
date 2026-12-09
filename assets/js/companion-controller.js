@@ -25,16 +25,32 @@
       this.isListeningWakeWord = false;
       this.isListeningCommand = false;
       this._isStartingListening = false;
+      this.isRecordingAudio = false;
+      this._isPreparingAudioCapture = false;
+      this._audioCaptureCancelled = false;
       this.isProcessingIntent = false;
       this._isNavigating = false;
+      this.autoDetectLanguage = true;
+      this.conversationHistory = [];
       this.INTENT_CONFIDENCE_THRESHOLD = 0.55;
       this.INTENT_ENDPOINT = '/api/voice-intent';
+      this.VISION_ENDPOINT = '/api/vision';
+      this.INTENT_REQUEST_TIMEOUT_MS = 10500;
+      this.VISION_REQUEST_TIMEOUT_MS = 10500;
+      this._wakeCommandDelayTimer = null;
+      this._standbyRecoveryTimer = null;
+      this._lastWakeUtterance = '';
+      this._lastWakeTimestamp = 0;
+      this._errorRecoveryTimer = null;
+      this._lastErrorSpokenText = '';
+      this._lastErrorSpokenAt = 0;
       this.currentState = 'idle'; // idle | listening-wake | listening | processing | speaking | error
 
-      // Active Language (en, te, hi)
+      // Active Language (en, te, hi) & most recently confirmed spoken language
       this.currentLanguage = (root.ArgusProfile && root.ArgusProfile.ProfileStorage)
         ? root.ArgusProfile.ProfileStorage.getLanguagePreference()
         : 'en';
+      this.lastConfirmedLanguage = this.currentLanguage || 'en';
 
       this.commandTimeoutTimer = null;
       this.wakeRestartTimer = null;
@@ -286,6 +302,7 @@
     setLanguage(langCode, syncStorage = true) {
       const code = (langCode === 'te' || langCode === 'hi') ? langCode : 'en';
       this.currentLanguage = code;
+      this.lastConfirmedLanguage = code;
 
       const storage = (typeof root !== 'undefined' && root.localStorage)
         ? root.localStorage
@@ -474,47 +491,162 @@
         }
       }
 
-      this.speechService.startListening((transcript, isFinal) => {
-        this.handleWakeSpeechResult(transcript, isFinal);
+      this.speechService.startListening((transcript, isFinal, alternatives) => {
+        this.handleWakeSpeechResult(transcript, isFinal, alternatives);
       }, { isWakeWord: true });
     }
 
     /**
-     * Handles speech recognition events during Wake Word mode
+     * Normalizes multilingual wake-word text (Unicode NFC, invisible joiners, punctuation, spacing)
+     * without erasing script identity.
      */
-    handleWakeSpeechResult(transcript, isFinal) {
-      if (!transcript || !this.isListeningWakeWord) return;
+    _normalizeWakeInput(rawText) {
+      if (!rawText || typeof rawText !== 'string') return '';
+      let text = typeof rawText.normalize === 'function' ? rawText.normalize('NFC') : rawText;
+      text = text.replace(/[\u200B-\u200D\uFEFF]/g, '');
+      text = text.replace(/[’‘`]/g, "'");
+      return text.replace(/\s+/g, ' ').trim();
+    }
 
-      const normalized = this._normalizeCommand(transcript);
+    /**
+     * Exact canonical multilingual wake-word body (English, Telugu, Hindi + spaced/polite variants).
+     */
+    _getExactWakeBody() {
+      const enExact = "(?:(?:hey|hay|hi|hello|halo|ok|okay|yo|dear)[\\s-]*)?(?:heyargus|hayargus|hiargus|heyargas|argus|argas|argos|aargas|arguss|aargus|urgus|orgus|orgas|argis)";
+      const teExact = "(?:(?:హే|హాయ్|హై|నమస్తే|నమస్కారం|ఓకే)[\\s-]*)?(?:ఆర్గస్|ఆరగ్స్|ఆర్గుస్|ఆరగస్|అర్గస్|ఆర్గూస్)(?:[\\s-]+(?:గారు|జీ))?";
+      const hiExact = "(?:(?:हे|हाय|है|हलो|हेलो|नमस्ते|ओके|सुनो)[\\s-]*)?(?:आर्गस|आर्गुस|अरगस|आरगस|ऑर्गस|आर्गूस)(?:[\\s-]+जी)?";
+      return `${enExact}|${teExact}|${hiExact}`;
+    }
 
-      // Check if user directly spoke a full command with wake prefix (e.g. "Hey Argus open VisionAid")
-      const matched = this._resolveCommand(normalized);
-      if (matched) {
-        this._stopAllListening();
-        this.setRobotState('processing', 'Processing command...');
-        this.processVoiceCommand(transcript);
+    /**
+     * Guarded phonetic ASR wake approximations (require greeting prefix so bare month names never trigger).
+     */
+    _getApproxWakeBody() {
+      const enApprox = "(?:hey|hay|hi|hello|halo|ok|okay)[\\s-]+(?:august|argo)";
+      const teApprox = "(?:హే|హాయ్|హై|ఓకే)[\\s-]+(?:ఆగస్|ఆగస్ట్|ఆగస్టు)";
+      const hiApprox = "(?:हे|हाय|है|हलो|हेलो|ओके)[\\s-]+(?:अगस्त|आगस)";
+      return `${enApprox}|${teApprox}|${hiApprox}`;
+    }
+
+    /**
+     * Shared multilingual wake-phrase pattern combining exact and phonetic wake variants.
+     */
+    _getWakePhraseSource() {
+      return `(?<![\\p{L}\\p{N}])(?:${this._getExactWakeBody()}|${this._getApproxWakeBody()})(?![\\p{L}\\p{N}])`;
+    }
+
+    _detectExactWakeWord(normalizedText) {
+      const cleaned = this._normalizeWakeInput(normalizedText);
+      if (!cleaned) return false;
+      try {
+        return new RegExp(`(?<![\\p{L}\\p{N}])(?:${this._getExactWakeBody()})(?![\\p{L}\\p{N}])`, 'iu').test(cleaned);
+      } catch (e) {
+        return /\bargus\b/i.test(cleaned);
+      }
+    }
+
+    /**
+     * Handles speech recognition events during Wake Word mode.
+     * Evaluates primary and alternate recognition candidates across EN, TE, and HI,
+     * strips wake prefixes safely regardless of UI language, and routes natural
+     * questions through Gemini AI + live camera QA.
+     */
+    handleWakeSpeechResult(transcript, isFinal, alternatives = null) {
+      if (!this.isListeningWakeWord) return;
+      // Wait for finalized speech so single-breath utterances ("Hey Argus, what do you see?")
+      // are never truncated or double-processed during interim results.
+      if (isFinal === false) return;
+
+      const candidateList = [];
+      if (typeof transcript === 'string' && transcript.trim()) {
+        candidateList.push(transcript.trim());
+      }
+      if (Array.isArray(alternatives)) {
+        for (const alt of alternatives) {
+          if (typeof alt === 'string' && alt.trim() && !candidateList.includes(alt.trim())) {
+            candidateList.push(alt.trim());
+          }
+        }
+      }
+      if (candidateList.length === 0) return;
+
+      // Prefer exact canonical wake matches over phonetic approximations ("august"/"ఆగస్టు"/"अगस्त")
+      // and prefer candidates carrying an actionable trailing command.
+      let bestScore = -1;
+      let selectedText = '';
+      let selectedRemainder = '';
+      for (const cand of candidateList) {
+        const normCand = this._normalizeCommand(cand);
+        const isWake = this._detectWakeWord(cand) || this._detectWakeWord(normCand);
+        if (!isWake) continue;
+        const isExact = this._detectExactWakeWord(cand) || this._detectExactWakeWord(normCand);
+        const rem = this._extractAfterWakeWord(cand);
+        const score = (isExact ? 2 : 1) + (rem ? 0.5 : 0);
+        if (score > bestScore) {
+          bestScore = score;
+          selectedText = cand;
+          selectedRemainder = rem;
+        }
+      }
+
+      if (!selectedText) {
+        this.setRobotState('listening-wake', 'Listening for "Hey Argus"...');
         return;
       }
 
-      // Check if user spoke the wake word
-      if (this._detectWakeWord(transcript) || this._detectWakeWord(normalized)) {
-        // WAKE WORD DETECTED!
+      // Deduplicate identical rapid SpeechRecognition events using normalized wake + remainder
+      const now = Date.now();
+      const dedupeKey = `${this._normalizeWakeInput(selectedText).toLowerCase()}::${selectedRemainder.toLowerCase()}`;
+      if (dedupeKey === this._lastWakeUtterance && (now - this._lastWakeTimestamp) < 1500) {
+        return;
+      }
+      this._lastWakeUtterance = dedupeKey;
+      this._lastWakeTimestamp = now;
+
+      if (!selectedRemainder) {
+        // Standalone wake word ("Hey Argus" / "హే ఆర్గస్" / "हे आर्गस") -> greet & capture follow-up command
         this._triggerWakeWordReaction();
         return;
       }
 
-      if (isFinal) {
-        // Not a wake word; remain in wake listening state
-        this.setRobotState('listening-wake', 'Listening for "Hey Argus"...');
+      this._stopAllListening();
+      const normRem = this._normalizeCommand(selectedRemainder);
+      const explicitCanonical = this._isExplicitModuleCommand(normRem, selectedRemainder)
+        ? this._resolveCanonicalRoute(normRem, selectedRemainder)
+        : null;
+      const hasWindowFetch = typeof window !== 'undefined' && typeof window.fetch === 'function';
+
+      if (!explicitCanonical && hasWindowFetch) {
+        this.setRobotState('processing', 'Understanding request...');
+        this.processNaturalVoiceCommand(selectedRemainder);
+      } else {
+        this.setRobotState('processing', 'Processing command...');
+        this.processVoiceCommand(selectedRemainder);
+      }
+    }
+
+    _extractAfterWakeWord(rawTranscript) {
+      const cleaned = this._normalizeWakeInput(rawTranscript);
+      if (!cleaned) return '';
+      try {
+        const prefixRe = new RegExp(`^.*?${this._getWakePhraseSource()}[\\s,.:;!?।॥\\-]*`, 'iu');
+        const match = cleaned.match(prefixRe);
+        if (!match) return '';
+        return cleaned.slice(match[0].length).replace(/^[\s,.:;!?।॥-]+/, '').trim();
+      } catch (e) {
+        return '';
       }
     }
 
     _detectWakeWord(normalizedText) {
-      if (!normalizedText) return false;
-      const enMatch = /\b(hey\s+argus|hi\s+argus|hello\s+argus|ok\s+argus|okay\s+argus|argus|argos|august|argo)\b/i.test(normalizedText);
-      const teMatch = /(హాయ్\s+ఆర్గస్|హే\s+ఆర్గస్|ఆర్గస్)/i.test(normalizedText);
-      const hiMatch = /(हाय\s+आर्गस|हे\s+आर्गस|नमस्ते\s+आर्गस|आर्गस)/i.test(normalizedText);
-      return enMatch || teMatch || hiMatch;
+      const cleaned = this._normalizeWakeInput(normalizedText);
+      if (!cleaned) return false;
+      try {
+        const wakeRe = new RegExp(this._getWakePhraseSource(), 'iu');
+        return wakeRe.test(cleaned);
+      } catch (e) {
+        return /\b(hey\s+argus|hi\s+argus|argus)\b/i.test(cleaned);
+      }
     }
 
     /**
@@ -549,15 +681,31 @@
         '✓ "Hey Argus" detected'
       );
 
+      const launchWakeCommandCapture = () => {
+        const hasAudioCapture = Boolean(
+          this.speechService &&
+          typeof this.speechService.supportsAudioRecording === 'function' &&
+          this.speechService.supportsAudioRecording() &&
+          typeof window !== 'undefined' &&
+          typeof window.fetch === 'function'
+        );
+        if (hasAudioCapture) {
+          this._startMultilingualAudioCapture({ skipListeningPrompt: true });
+        } else {
+          this.startCommandListening();
+        }
+      };
+
       if (this.speechService) {
         this.speechService.speak(greeting, () => {
           // Acoustic guard delay (200ms) so speaker resonance finishes completely
-          setTimeout(() => {
-            this.startCommandListening();
+          this._wakeCommandDelayTimer = setTimeout(() => {
+            this._wakeCommandDelayTimer = null;
+            launchWakeCommandCapture();
           }, 200);
         });
       } else {
-        this.startCommandListening();
+        launchWakeCommandCapture();
       }
     }
 
@@ -674,24 +822,49 @@
         clearTimeout(this.commandTimeoutTimer);
         this.commandTimeoutTimer = null;
       }
+      if (this._wakeCommandDelayTimer) {
+        clearTimeout(this._wakeCommandDelayTimer);
+        this._wakeCommandDelayTimer = null;
+      }
+      if (this._standbyRecoveryTimer) {
+        clearTimeout(this._standbyRecoveryTimer);
+        this._standbyRecoveryTimer = null;
+      }
+      if (this._errorRecoveryTimer) {
+        clearTimeout(this._errorRecoveryTimer);
+        this._errorRecoveryTimer = null;
+      }
       if (this.speechService) {
         this.speechService.stopListening();
       }
     }
 
     /**
-     * Manual Tap to Speak handler
+     * Manual Tap to Speak handler.
+     * Supports multilingual direct audio capture (MediaRecorder -> Gemini) when available,
+     * falling back cleanly to browser SpeechRecognition.
      */
     handleTapToSpeak() {
       if (this.isModalActive() || this.isProcessingIntent) return;
 
-      if (!this.speechService || !this.speechService.isSupported()) {
-        this.setRobotState('error', 'Speech not supported in browser');
-        this.setTranscript('Speech recognition is unavailable. Please click any feature card below to navigate.');
+      // Second tap during audio recording stops recording early to submit right away
+      if (this.isRecordingAudio && this.speechService && typeof this.speechService.stopAudioRecording === 'function') {
+        this.speechService.stopAudioRecording();
         return;
       }
 
-      // If currently listening for a command, toggle off
+      // If still playing the pre-recording spoken prompt, cancel cleanly on second tap
+      if (this._isPreparingAudioCapture) {
+        this._audioCaptureCancelled = true;
+        this._isPreparingAudioCapture = false;
+        if (this.speechService && typeof this.speechService.cancel === 'function') {
+          this.speechService.cancel();
+        }
+        this._returnToStandby();
+        return;
+      }
+
+      // If currently listening via SpeechRecognition, toggle off
       if (this.isListeningCommand) {
         this._stopAllListening();
         this._returnToStandby();
@@ -701,8 +874,27 @@
       // If currently speaking, stop speech
       if (this.isSpeaking) {
         this._stopAllListening();
-        this.speechService.cancel();
+        if (this.speechService) this.speechService.cancel();
         this._returnToStandby();
+        return;
+      }
+
+      const hasAudioCapture = Boolean(
+        this.speechService &&
+        typeof this.speechService.supportsAudioRecording === 'function' &&
+        this.speechService.supportsAudioRecording() &&
+        typeof window !== 'undefined' &&
+        typeof window.fetch === 'function'
+      );
+
+      if (hasAudioCapture) {
+        this._startMultilingualAudioCapture();
+        return;
+      }
+
+      if (!this.speechService || !this.speechService.isSupported()) {
+        this.setRobotState('error', 'Speech not supported in browser');
+        this.setTranscript('Speech recognition is unavailable. Please click any feature card below to navigate.');
         return;
       }
 
@@ -719,6 +911,123 @@
 
       this._isStartingListening = true;
       this.startCommandListening();
+    }
+
+    async _startMultilingualAudioCapture(options = {}) {
+      if (this.isRecordingAudio || this._isPreparingAudioCapture || this.isProcessingIntent) return;
+      this._stopAllListening();
+      if (this._errorRecoveryTimer) {
+        clearTimeout(this._errorRecoveryTimer);
+        this._errorRecoveryTimer = null;
+      }
+      this._audioCaptureCancelled = false;
+      this._isPreparingAudioCapture = true;
+
+      const lang = this.lastConfirmedLanguage || this.currentLanguage || 'en';
+      const skipListeningPrompt = Boolean(options && options.skipListeningPrompt);
+      const cueTimeoutMs = Math.min(Math.max(Number(options && options.cueTimeoutMs) || 7000, 100), 12000);
+      const maxDurationMs = Math.min(Math.max(Number(options && options.maxDurationMs) || 6000, 1500), 10000);
+      const listenCue = this._getLocalizedFallbackPrompt('listening_prompt', lang);
+      this.setRobotState('listening', 'Listening (EN / TE / HI)...');
+      this.setTranscript(`${listenCue} Speak naturally in English, Telugu, or Hindi, then tap again when done.`);
+
+      // Wait cleanly for concise listening prompt before opening mic so Telugu/Hindi TTS cannot race with isSpeaking
+      if (!skipListeningPrompt && this.speechService && typeof this.speechService.speak === 'function') {
+        await new Promise((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(cueGuard);
+            resolve();
+          };
+          const cueGuard = setTimeout(() => {
+            if (this.speechService && this.speechService.isSpeaking && typeof this.speechService.cancel === 'function') {
+              try { this.speechService.cancel(); } catch (e) {}
+              setTimeout(finish, 80);
+            } else {
+              finish();
+            }
+          }, cueTimeoutMs);
+          try {
+            this.speechService.speak(listenCue, finish);
+          } catch (e) {
+            finish();
+          }
+        });
+      }
+
+      // Defensive guard: if speechService is still marked speaking, settle/cancel before starting mic
+      if (this.speechService && this.speechService.isSpeaking && typeof this.speechService.cancel === 'function') {
+        try { this.speechService.cancel(); } catch (e) {}
+        await new Promise((r) => setTimeout(r, 60));
+      }
+
+      this._isPreparingAudioCapture = false;
+      if (this._audioCaptureCancelled || this.isModalActive()) {
+        return;
+      }
+
+      this.isRecordingAudio = true;
+      this.setRobotState('listening', 'Listening (EN / TE / HI)...');
+
+      try {
+        const rec = await this.speechService.recordAudioCommand({ maxDurationMs });
+        this.isRecordingAudio = false;
+
+        if (!rec || !rec.ok) {
+          const reason = (rec && rec.reason) || 'no-speech';
+          if (reason === 'cancelled') {
+            this._returnToStandby();
+            return;
+          }
+          if (reason === 'busy') {
+            this._returnToStandby();
+            return;
+          }
+          if (reason === 'not-allowed') {
+            this._onError(this._getLocalizedFallbackPrompt('mic_denied', lang), {
+              isPermissionDenied: true,
+              lang,
+              statusLabel: 'Microphone blocked'
+            });
+            return;
+          }
+          // Fall back to SpeechRecognition if MediaRecorder unavailable and SpeechRecognition exists
+          if (reason === 'unsupported' && this.speechService && this.speechService.isSupported()) {
+            this.startCommandListening();
+            return;
+          }
+          const errKind = reason === 'too-large'
+            ? 'too_large'
+            : (reason === 'unsupported-format' || reason === 'unsupported')
+              ? 'unsupported_audio'
+              : 'no_speech';
+          const statusLabel = errKind === 'too_large'
+            ? 'Recording too long'
+            : errKind === 'unsupported_audio'
+              ? 'Audio format unsupported'
+              : 'No speech detected';
+          this._onError(this._getLocalizedFallbackPrompt(errKind, lang), { kind: errKind, lang, statusLabel });
+          return;
+        }
+
+        const processingCue = this._getLocalizedFallbackPrompt('processing_prompt', lang);
+        this.setRobotState('processing', processingCue);
+        if (this.speechService && typeof this.speechService.speak === 'function') {
+          try { this.speechService.speak(processingCue); } catch (e) {}
+        }
+
+        await this.processAudioVoiceCommand(rec.audio, rec.audioMimeType);
+      } catch (err) {
+        this.isRecordingAudio = false;
+        this._isPreparingAudioCapture = false;
+        this._onError(this._getLocalizedFallbackPrompt('network_error', lang), {
+          kind: 'network_error',
+          lang,
+          statusLabel: 'Audio capture error'
+        });
+      }
     }
 
     /**
@@ -833,7 +1142,7 @@
     _isExplicitModuleCommand(normalizedText, rawTranscript = '') {
       const candidate = (normalizedText || rawTranscript || '').toLowerCase().trim();
       if (!candidate) return false;
-      const explicitRe = /^(?:(?:open|start|launch|turn\s+on|enable|activate)\s+)?(?:path\s*guide(?:\s+pro)?|object\s+detection(?:\s+pro)?|vision\s*aid(?:\s+ai)?|visual\s+explanation|queue\s+detector|queue\s+detection|optima(?:\s+vision)?|camera\s+check|night\s+vision|emergency\s+sos|profile(?:\s+settings|\s+setup)?)$|^(?:పాత్గైడ్(?:\s+ప్రో)?|ఆబ్జెక్ట్\s+డిటెక్షన్|విజన్\s*ఎయిడ్|క్యూ\s+డిటెక్టర్|ఆప్టిమా\s+విజన్|నైట్\s+విజన్|ఎమర్జెన్సీ\s+ఎస్ఓఎస్|ప్రొఫైల్)(?:\s+(?:తెరువు|ఓపెన్\s+చేయి|ప్రారంభించు|ఆన్\s+చేయి))?$|^(?:पाथगाइड(?:\s+प्रो)?|ऑब्जेक्ट\s+डिटेक्शन|विज़न\s*एड|कतार\s+डिटेक्टर|क्यू\s+डिटेक्टर|ऑप्टिमा\s+विज़न|नाइट\s+विज़न|इमरजेंसी\s+एसओएस|प्रोफ़ाइल)(?:\s+(?:खोलो|खोलें|शुरू\s+करो|चालू\s+करो))?$/i;
+      const explicitRe = /^(?:(?:open|start|launch|turn\s+on|enable|activate)\s+)?(?:path\s*guide(?:\s+pro)?|object\s+detection(?:\s+pro)?|vision\s*aid(?:\s+ai)?|visual\s+explanation|queue\s+detector|queue\s+detection|optima(?:\s+vision)?|camera\s+check|night\s+vision|emergency\s+sos|profile(?:\s+settings|\s+setup)?)$|^(?:పాత్\s*గైడ్(?:\s+ప్రో)?|ఆబ్జెక్ట్\s*డిటెక్షన్(?:\s+ప్రో)?|విజన్\s*ఎయిడ్|క్యూ\s+డిటెక్టర్|ఆప్టిమా\s+విజన్|నైట్\s+విజన్|ఎమర్జెన్సీ\s+ఎస్ఓఎస్|ప్రొఫైల్)(?:\s+(?:తెరువు|ఓపెన్\s+చేయి|ప్రారంభించు|ఆన్\s+చేయి))?$|^(?:पाथ\s*गाइड(?:\s+प्रो)?|ऑब्जेक्ट\s*डिटेक्शन(?:\s+प्रो)?|विज़न\s*एड|कतार\s+डिटेक्टर|क्यू\s+डिटेक्टर|ऑप्टिमा\s+विज़न|नाइट\s+विज़न|इमरजेंसी\s+एसओएस|प्रोफ़ाइल)(?:\s+(?:खोलो|खोलें|शुरू\s+करो|चालू\s+करो))?$/i;
       return explicitRe.test(candidate);
     }
 
@@ -882,6 +1191,12 @@
 
     _validateClientIntent(intent) {
       if (!intent || typeof intent !== 'object') return null;
+      const ALLOWED_INTENTS = new Set([
+        'visual_question', 'describe_scene', 'count_objects', 'read_text',
+        'navigation', 'object_detection', 'queue_analysis', 'camera_check',
+        'night_vision', 'general_question', 'language_switch', 'open_profile',
+        'clarification', 'cancel', 'sos_confirmation'
+      ]);
       const ALLOWED_ACTIONS = new Set([
         'open_module', 'ask_vision', 'general_help',
         'clarify', 'unknown', 'cancel', 'open_profile', 'trigger_sos'
@@ -894,16 +1209,244 @@
         optima_vision: 'optima-vision',
         night_vision: 'night-vision'
       };
-      if (!ALLOWED_ACTIONS.has(intent.action)) return null;
+
       const confidence = Number(intent.confidence);
       if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) return null;
 
-      if (intent.action === 'open_module' || intent.action === 'ask_vision') {
-        const routeId = MODULE_TO_ROUTE[intent.module];
-        if (!routeId) return null;
-        return { ...intent, routeId, confidence };
+      // Support rich conversational intents from upgraded /api/voice-intent as well as legacy mocked test payloads
+      let resolvedIntent = ALLOWED_INTENTS.has(intent.intent) ? intent.intent : null;
+      const targetModule = intent.targetModule || intent.module;
+
+      if (!resolvedIntent) {
+        if (!ALLOWED_ACTIONS.has(intent.action)) return null;
+        if (intent.action === 'open_module' || intent.action === 'ask_vision') {
+          if (!MODULE_TO_ROUTE[targetModule]) return null;
+          if (targetModule === 'pathguide') resolvedIntent = 'navigation';
+          else if (targetModule === 'object_detection') resolvedIntent = 'object_detection';
+          else if (targetModule === 'queue_detector') resolvedIntent = 'queue_analysis';
+          else if (targetModule === 'optima_vision') resolvedIntent = 'camera_check';
+          else if (targetModule === 'night_vision') resolvedIntent = 'night_vision';
+          else if (intent.task === 'read_text') resolvedIntent = 'read_text';
+          else if (intent.task === 'describe_scene') resolvedIntent = 'describe_scene';
+          else resolvedIntent = 'visual_question';
+        } else if (intent.action === 'trigger_sos') {
+          resolvedIntent = 'sos_confirmation';
+        } else if (intent.action === 'open_profile') {
+          resolvedIntent = 'open_profile';
+        } else if (intent.action === 'general_help') {
+          resolvedIntent = 'general_question';
+        } else if (intent.action === 'cancel') {
+          resolvedIntent = 'cancel';
+        } else {
+          resolvedIntent = 'clarification';
+        }
       }
-      return { ...intent, routeId: null, confidence };
+
+      const routeId = MODULE_TO_ROUTE[targetModule] || null;
+      if (
+        (resolvedIntent === 'navigation' || resolvedIntent === 'object_detection' ||
+         resolvedIntent === 'queue_analysis' || resolvedIntent === 'camera_check' ||
+         resolvedIntent === 'night_vision') &&
+        !routeId
+      ) {
+        return null;
+      }
+
+      // Track whether the payload came explicitly from legacy module-routing schema (`action: 'ask_vision', module: 'vision_aid'` without `intent`)
+      const isLegacyExplicitVisionAid = Boolean(
+        !ALLOWED_INTENTS.has(intent.intent) &&
+        intent.action === 'ask_vision' &&
+        targetModule === 'vision_aid'
+      );
+
+      return {
+        ...intent,
+        intent: resolvedIntent,
+        routeId,
+        isLegacyExplicitVisionAid,
+        detectedLanguage: intent.detectedLanguage || intent.language || this.currentLanguage || 'en',
+        responseLanguage: intent.responseLanguage || intent.language || this.currentLanguage || 'en',
+        visionMode: intent.visionMode || (resolvedIntent === 'read_text' ? 'document' : 'scene'),
+        visionPrompt: intent.visionPrompt || intent.transcript || '',
+        confidence
+      };
+    }
+
+    _getLocalizedFallbackPrompt(kind, langOverride = null) {
+      const lang = langOverride || this.lastConfirmedLanguage || this.currentLanguage || 'en';
+      if (kind === 'listening_prompt') {
+        if (lang === 'te') return 'వింటున్నాను. దయచేసి ఇప్పుడు మాట్లాడండి.';
+        if (lang === 'hi') return 'सुन रहा हूँ। कृपया अब बोलें।';
+        return 'Listening. Please speak now.';
+      }
+      if (kind === 'processing_prompt') {
+        if (lang === 'te') return 'మీ ప్రశ్నను ప్రాసెస్ చేస్తున్నాను.';
+        if (lang === 'hi') return 'आपके प्रश्न को समझ रहा हूँ।';
+        return 'Processing your question.';
+      }
+      if (kind === 'no_speech' || kind === 'empty_audio') {
+        if (lang === 'te') return 'మీ మాట వినిపించలేదు. దయచేసి మళ్లీ ప్రయత్నించండి.';
+        if (lang === 'hi') return 'मैं आपकी आवाज़ नहीं सुन सका। कृपया पुनः प्रयास करें।';
+        return "I couldn't hear you. Please try again.";
+      }
+      if (kind === 'too_large') {
+        if (lang === 'te') return 'వాయిస్ సందేశం చాలా పెద్దదిగా ఉంది. దయచేసి చిన్నగా చెప్పి మళ్లీ ప్రయత్నించండి.';
+        if (lang === 'hi') return 'ऑडियो संदेश बहुत लंबा था। कृपया छोटा बोलकर पुनः प्रयास करें।';
+        return 'Voice recording was too long. Please keep it short and try again.';
+      }
+      if (kind === 'unsupported_audio') {
+        if (lang === 'te') return 'ఈ ఆడియో ఫార్మాట్‌కు మద్దతు లేదు. దయచేసి మళ్లీ ప్రయత్నించండి.';
+        if (lang === 'hi') return 'इस ऑडियो फ़ॉर्मेट का समर्थन नहीं है। कृपया पुनः प्रयास करें।';
+        return 'This audio format is not supported. Please try again.';
+      }
+      if (kind === 'network_error') {
+        if (lang === 'te') return 'నెట్‌వర్క్ లోపం వచ్చింది. దయచేసి ఇంటర్నెట్ తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.';
+        if (lang === 'hi') return 'नेटवर्क त्रुटि हुई। कृपया इंटरनेट जांचें और फिर से प्रयास करें।';
+        return 'Network error occurred. Please check your connection and try again.';
+      }
+      if (kind === 'timeout') {
+        if (lang === 'te') return 'అభ్యర్థన సమయం ముగిసింది. దయచేసి మళ్లీ ప్రయత్నించండి.';
+        if (lang === 'hi') return 'अनुरोध का समय समाप्त हो गया। कृपया फिर से प्रयास करें।';
+        return 'The request timed out. Please try again.';
+      }
+      if (kind === 'service_unavailable') {
+        if (lang === 'te') return 'ఏఐ సేవ తాత్కాలికంగా అందుబాటులో లేదు. దయచేసి మళ్లీ ప్రయత్నించండి.';
+        if (lang === 'hi') return 'एआई सेवा अस्थायी रूप से उपलब्ध नहीं है। कृपया फिर से प्रयास करें।';
+        return 'The AI service is temporarily unavailable. Please try again.';
+      }
+      if (kind === 'mic_denied') {
+        if (lang === 'te') return 'మైక్రోఫోన్ అనుమతి నిరాకరించబడింది. దయచేసి బ్రౌజర్ సెట్టింగ్స్‌లో మైక్రోఫోన్‌ను అనుమతించండి.';
+        if (lang === 'hi') return 'माइक्रोफ़ोन अनुमति अस्वीकार कर दी गई है। कृपया ब्राउज़र सेटिंग्स में अनुमति दें।';
+        return 'Microphone permission was denied. Please allow microphone access in your browser settings.';
+      }
+      if (kind === 'camera_denied') {
+        if (lang === 'te') return 'ఆ దృశ్య ప్రశ్నకు సమాధానం ఇవ్వడానికి కెమెరా అనుమతి అవసరం. కెమెరా అనుమతి నిరాకరించబడింది.';
+        if (lang === 'hi') return 'इस दृश्य प्रश्न का उत्तर देने के लिए कैमरा अनुमति आवश्यक है। कैमरा अनुमति अस्वीकार कर दी गई है।';
+        return 'Camera permission was denied. Camera access is required to answer that visual question.';
+      }
+      if (kind === 'camera_unavailable') {
+        if (lang === 'te') return 'ఆ దృశ్య ప్రశ్నకు సమాధానం ఇవ్వడానికి కెమెరా యాక్సెస్ అవసరం, కానీ ఈ పరికరంలో కెమెరా అందుబాటులో లేదు.';
+        if (lang === 'hi') return 'इस दृश्य प्रश्न का उत्तर देने के लिए कैमरा आवश्यक है, लेकिन इस डिवाइस पर कैमरा उपलब्ध नहीं है।';
+        return 'Camera access is required to answer that visual question. Camera is unavailable on this device.';
+      }
+      if (kind === 'vision_failed') {
+        if (lang === 'te') return 'ప్రస్తుతం దృశ్యాన్ని విశ్లేషించలేకపోయాను. దయచేసి మళ్లీ ప్రయత్నించండి.';
+        if (lang === 'hi') return 'अभी दृश्य का विश्लेषण नहीं हो सका। कृपया पुनः प्रयास करें।';
+        return 'I could not analyze the camera image right now. Please try again.';
+      }
+      if (lang === 'te') return 'దయచేసి మళ్లీ స్పష్టంగా చెప్పండి.';
+      if (lang === 'hi') return 'कृपया दोबारा स्पष्ट बोलें।';
+      return 'Could you please repeat that clearly?';
+    }
+
+    _appendConversationTurn(role, text) {
+      const clean = String(text || '').trim().slice(0, 200);
+      if (!clean) return;
+      this.conversationHistory.push({ role, text: clean });
+      if (this.conversationHistory.length > 4) {
+        this.conversationHistory = this.conversationHistory.slice(-4);
+      }
+    }
+
+    /**
+     * Captures a single live JPEG frame from the camera for inline visual questions,
+     * then immediately stops all camera tracks so hardware never stays locked.
+     */
+    async captureLiveCameraFrame() {
+      const nav = typeof navigator !== 'undefined' ? navigator : null;
+      if (!nav || !nav.mediaDevices || typeof nav.mediaDevices.getUserMedia !== 'function') {
+        return { ok: false, reason: 'unavailable', error: this._getLocalizedFallbackPrompt('camera_unavailable') };
+      }
+      if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+        return { ok: false, reason: 'unavailable', error: this._getLocalizedFallbackPrompt('camera_unavailable') };
+      }
+
+      let stream = null;
+      try {
+        try {
+          stream = await nav.mediaDevices.getUserMedia({
+            video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'environment' },
+            audio: false
+          });
+        } catch (primaryErr) {
+          if (primaryErr && (primaryErr.name === 'NotAllowedError' || primaryErr.name === 'PermissionDeniedError')) {
+            throw primaryErr;
+          }
+          stream = await nav.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+
+        const video = document.createElement('video');
+        video.muted = true;
+        video.playsInline = true;
+        video.srcObject = stream;
+        if (typeof video.play === 'function') {
+          try { await video.play(); } catch (e) {}
+        }
+
+        await new Promise((resolve) => {
+          if (video.readyState >= 2 && video.videoWidth > 0) {
+            resolve();
+            return;
+          }
+          const timer = setTimeout(resolve, 1400);
+          if (typeof video.addEventListener === 'function') {
+            video.addEventListener('loadeddata', () => { clearTimeout(timer); resolve(); }, { once: true });
+          }
+        });
+
+        const vw = video.videoWidth || 640;
+        const vh = video.videoHeight || 480;
+        const maxDim = 1024;
+        let tw = vw;
+        let th = vh;
+        if (vw > maxDim || vh > maxDim) {
+          const ratio = maxDim / Math.max(vw, vh);
+          tw = Math.round(vw * ratio);
+          th = Math.round(vh * ratio);
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = tw;
+        canvas.height = th;
+        const ctx = canvas.getContext && canvas.getContext('2d');
+        if (!ctx) {
+          return { ok: false, reason: 'unavailable', error: this._getLocalizedFallbackPrompt('camera_unavailable') };
+        }
+        ctx.drawImage(video, 0, 0, tw, th);
+        const image = canvas.toDataURL('image/jpeg', 0.85);
+        if (!image || !image.startsWith('data:image/')) {
+          return { ok: false, reason: 'unavailable', error: this._getLocalizedFallbackPrompt('camera_unavailable') };
+        }
+        return { ok: true, image };
+      } catch (err) {
+        const isDenied = err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError');
+        return {
+          ok: false,
+          reason: isDenied ? 'denied' : 'unavailable',
+          error: this._getLocalizedFallbackPrompt(isDenied ? 'camera_denied' : 'camera_unavailable')
+        };
+      } finally {
+        if (stream && typeof stream.getTracks === 'function') {
+          stream.getTracks().forEach((t) => {
+            try { t.stop(); } catch (e) {}
+          });
+        }
+      }
+    }
+
+    /**
+     * Direct audio pipeline: sends recorded audio to /api/voice-intent so Gemini
+     * detects spoken language, transcribes, and classifies intent in one call.
+     */
+    async processAudioVoiceCommand(audioDataUrl, audioMimeType) {
+      return this._sendIntentRequest({
+        audio: audioDataUrl,
+        audioMimeType,
+        language: this.currentLanguage || 'en',
+        autoDetectLanguage: this.autoDetectLanguage,
+        conversationHistory: this.conversationHistory,
+        userName: this.getUserDisplayName()
+      }, '');
     }
 
     /**
@@ -916,6 +1459,16 @@
         this._returnToStandby();
         return null;
       }
+      return this._sendIntentRequest({
+        transcript: String(rawTranscript || '').trim().slice(0, 500),
+        language: this.currentLanguage || 'en',
+        autoDetectLanguage: this.autoDetectLanguage,
+        conversationHistory: this.conversationHistory,
+        userName: this.getUserDisplayName()
+      }, rawTranscript);
+    }
+
+    async _sendIntentRequest(payload, fallbackTranscript) {
       if (this.isProcessingIntent) return null;
 
       const fetchFn = (typeof window !== 'undefined' && typeof window.fetch === 'function')
@@ -923,26 +1476,39 @@
         : (typeof fetch === 'function' ? fetch : null);
 
       if (!fetchFn) {
-        this.processVoiceCommand(rawTranscript);
+        if (fallbackTranscript) this.processVoiceCommand(fallbackTranscript);
         return null;
       }
 
       this.isProcessingIntent = true;
       let timer = null;
+      const errLang = this.lastConfirmedLanguage || this.currentLanguage || 'en';
+
+      const handleIntentFailure = (kind, statusLabel) => {
+        this.isProcessingIntent = false;
+        if (fallbackTranscript) {
+          const matchedFallback = this._resolveCommand(this._normalizeCommand(fallbackTranscript), fallbackTranscript);
+          if (matchedFallback) {
+            this.processVoiceCommand(fallbackTranscript);
+            return null;
+          }
+        }
+        const msg = this._getLocalizedFallbackPrompt(kind, errLang);
+        this._onError(msg, { kind, lang: errLang, statusLabel });
+        return null;
+      };
+
       try {
+        this.setRobotState('processing', 'Understanding request...');
         const controller = typeof AbortController === 'function' ? new AbortController() : null;
         if (controller) {
-          timer = setTimeout(() => controller.abort(), 9000);
+          timer = setTimeout(() => controller.abort(), this.INTENT_REQUEST_TIMEOUT_MS);
         }
 
         const resp = await fetchFn(this.INTENT_ENDPOINT, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            transcript: String(rawTranscript || '').trim().slice(0, 500),
-            language: this.currentLanguage || 'en',
-            userName: this.getUserDisplayName()
-          }),
+          body: JSON.stringify(payload),
           signal: controller ? controller.signal : undefined
         });
 
@@ -952,84 +1518,216 @@
         }
 
         if (!resp || !resp.ok) {
-          this.isProcessingIntent = false;
-          this.processVoiceCommand(rawTranscript);
-          return null;
+          const status = resp && Number(resp.status);
+          const kind = status === 504
+            ? 'timeout'
+            : status === 413
+              ? 'too_large'
+              : status === 400
+                ? 'unsupported_audio'
+                : 'service_unavailable';
+          const statusLabel = kind === 'timeout'
+            ? 'Request timed out'
+            : kind === 'too_large'
+              ? 'Audio too large'
+              : kind === 'unsupported_audio'
+                ? 'Audio format error'
+                : 'AI service unavailable';
+          return handleIntentFailure(kind, statusLabel);
         }
 
         const data = await resp.json();
         const validIntent = data && data.success ? this._validateClientIntent(data.intent) : null;
         if (!validIntent) {
-          this.isProcessingIntent = false;
-          this.processVoiceCommand(rawTranscript);
-          return null;
+          return handleIntentFailure('service_unavailable', 'Invalid AI response');
         }
 
-        const speakAndStandby = (msg, state = 'speaking', label = 'Argus is responding...') => {
-          this.setRobotState(state, label);
-          this.setTranscript(msg);
-          if (this.speechService) {
-            this.speechService.speak(msg, () => {
-              setTimeout(() => this._returnToStandby(), 800);
-            });
-          } else {
-            setTimeout(() => this._returnToStandby(), 1200);
+        const spokenTranscript = validIntent.transcript || fallbackTranscript || '';
+        if (spokenTranscript) {
+          this.setTranscript(`"${spokenTranscript}"`);
+        }
+
+        return await this._executeIntentResult(validIntent, spokenTranscript, fetchFn);
+      } catch (err) {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        const isTimeout = err && err.name === 'AbortError';
+        return handleIntentFailure(
+          isTimeout ? 'timeout' : 'network_error',
+          isTimeout ? 'Request timed out' : 'Network error'
+        );
+      } finally {
+        if (timer) clearTimeout(timer);
+        this.isProcessingIntent = false;
+      }
+    }
+
+    async _executeIntentResult(validIntent, spokenTranscript, fetchFn) {
+      const speakAndStandby = (msg, state = 'speaking', label = 'Argus is responding...') => {
+        this.setRobotState(state, label);
+        this.setTranscript(msg);
+        if (this._standbyRecoveryTimer) {
+          clearTimeout(this._standbyRecoveryTimer);
+          this._standbyRecoveryTimer = null;
+        }
+        const queueStandby = (delayMs) => {
+          this._standbyRecoveryTimer = setTimeout(() => {
+            this._standbyRecoveryTimer = null;
+            if (!this.isRecordingAudio && !this.isProcessingIntent && !this.isListeningCommand) {
+              this._returnToStandby();
+            }
+          }, delayMs);
+          if (this._standbyRecoveryTimer && typeof this._standbyRecoveryTimer.unref === 'function') {
+            this._standbyRecoveryTimer.unref();
           }
         };
-
-        if (validIntent.action === 'cancel') {
-          const cancelMsg = validIntent.response || 'Cancelled.';
-          speakAndStandby(cancelMsg, 'idle', 'Ready');
-          return validIntent;
+        if (this.speechService) {
+          this.speechService.speak(msg, () => queueStandby(800));
+        } else {
+          queueStandby(1200);
         }
+      };
 
-        if (validIntent.action === 'general_help' || validIntent.action === 'clarify' || validIntent.action === 'unknown' || validIntent.confidence < this.INTENT_CONFIDENCE_THRESHOLD) {
+      // Sync detected/requested response language seamlessly when auto-detect is enabled
+      const targetLang = validIntent.responseLanguage || validIntent.detectedLanguage || this.lastConfirmedLanguage || this.currentLanguage;
+      if (targetLang === 'en' || targetLang === 'te' || targetLang === 'hi') {
+        this.lastConfirmedLanguage = targetLang;
+      }
+      if (this.autoDetectLanguage && targetLang && targetLang !== this.currentLanguage) {
+        this.setLanguage(targetLang, true);
+      }
+
+      if (validIntent.intent === 'cancel') {
+        speakAndStandby(validIntent.response || 'Cancelled.', 'idle', 'Ready');
+        return validIntent;
+      }
+
+      if (
+        validIntent.intent === 'clarification' ||
+        validIntent.confidence < this.INTENT_CONFIDENCE_THRESHOLD
+      ) {
+        speakAndStandby(validIntent.response, 'speaking', 'Clarifying request...');
+        return validIntent;
+      }
+
+      if (validIntent.intent === 'general_question' || validIntent.intent === 'language_switch') {
+        if (spokenTranscript) this._appendConversationTurn('user', spokenTranscript);
+        this._appendConversationTurn('assistant', validIntent.response);
+        speakAndStandby(validIntent.response, 'speaking', 'Argus is responding...');
+        return validIntent;
+      }
+
+      if (validIntent.intent === 'open_profile') {
+        const profileRoute = this.routes.find((r) => r.id === 'profile-setup');
+        if (profileRoute) {
+          this._speakAndExecuteRoute(profileRoute, validIntent.response || this._getSpokenConfirm(profileRoute));
+        }
+        return validIntent;
+      }
+
+      if (validIntent.intent === 'sos_confirmation') {
+        if (validIntent.confidence < 0.75) {
           speakAndStandby(validIntent.response, 'speaking', 'Clarifying request...');
           return validIntent;
         }
+        const sosRoute = this.routes.find((r) => r.id === 'emergency-sos');
+        if (sosRoute) {
+          // Safety: Only opens 5-second explicit confirmation modal, never auto-dispatches
+          this._speakAndExecuteRoute(sosRoute, this._getSpokenConfirm(sosRoute));
+        }
+        return validIntent;
+      }
 
-        if (validIntent.action === 'open_profile') {
-          const profileRoute = this.routes.find((r) => r.id === 'profile-setup');
-          if (profileRoute) {
-            this._speakAndExecuteRoute(profileRoute, validIntent.response || this._getSpokenConfirm(profileRoute));
-          }
-          return validIntent;
+      // Inline Visual Question Answering (captures live camera frame and calls /api/vision directly!)
+      const isInlineVisualIntent =
+        validIntent.intent === 'visual_question' ||
+        validIntent.intent === 'describe_scene' ||
+        validIntent.intent === 'count_objects' ||
+        validIntent.intent === 'read_text';
+
+      const hasGetUserMedia = Boolean(
+        typeof navigator !== 'undefined' &&
+        navigator.mediaDevices &&
+        typeof navigator.mediaDevices.getUserMedia === 'function'
+      );
+
+      if (isInlineVisualIntent && !(validIntent.isLegacyExplicitVisionAid && !hasGetUserMedia)) {
+        if (!hasGetUserMedia) {
+          const unavailableMsg = this._getLocalizedFallbackPrompt('camera_unavailable', targetLang);
+          speakAndStandby(unavailableMsg, 'error', 'Camera notice');
+          return { ...validIntent, cameraError: 'unavailable' };
         }
 
-        if (validIntent.action === 'trigger_sos') {
-          if (validIntent.confidence < 0.75) {
-            speakAndStandby(validIntent.response, 'speaking', 'Clarifying request...');
+        this.setRobotState('processing', 'Capturing view...');
+        const frame = await this.captureLiveCameraFrame();
+        if (!frame.ok) {
+          const camMsg = frame.reason === 'denied'
+            ? this._getLocalizedFallbackPrompt('camera_denied', targetLang)
+            : this._getLocalizedFallbackPrompt('camera_unavailable', targetLang);
+          speakAndStandby(camMsg, 'error', 'Camera notice');
+          return { ...validIntent, cameraError: frame.reason || 'unavailable' };
+        }
+
+        this.setRobotState('processing', 'Analyzing view...');
+        const visionController = typeof AbortController === 'function' ? new AbortController() : null;
+        let visionTimer = null;
+        if (visionController) {
+          visionTimer = setTimeout(() => visionController.abort(), this.VISION_REQUEST_TIMEOUT_MS);
+        }
+
+        try {
+          const visionResp = await fetchFn(this.VISION_ENDPOINT, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              image: frame.image,
+              mode: validIntent.visionMode || 'scene',
+              customPrompt: validIntent.visionPrompt || spokenTranscript,
+              language: targetLang || 'en',
+              conversationHistory: this.conversationHistory,
+              preferProvider: 'gemini'
+            }),
+            signal: visionController ? visionController.signal : undefined
+          });
+
+          const visionData = visionResp && typeof visionResp.json === 'function' ? await visionResp.json() : null;
+          if (!visionResp || !visionResp.ok || !visionData || !visionData.success || !visionData.description) {
+            const failMsg = this._getLocalizedFallbackPrompt('vision_failed', targetLang);
+            speakAndStandby(failMsg, 'error', 'Vision error');
             return validIntent;
           }
-          const sosRoute = this.routes.find((r) => r.id === 'emergency-sos');
-          if (sosRoute) {
-            // Safety: Only opens 5-second user-confirmation modal, never auto-dispatches
-            this._speakAndExecuteRoute(sosRoute, this._getSpokenConfirm(sosRoute));
-          }
+
+          if (spokenTranscript) this._appendConversationTurn('user', spokenTranscript);
+          this._appendConversationTurn('assistant', visionData.description);
+          speakAndStandby(visionData.description, 'speaking', 'Argus is answering...');
+          return { ...validIntent, visionAnswer: visionData.description };
+        } catch (vErr) {
+          const failKind = vErr && vErr.name === 'AbortError' ? 'timeout' : 'vision_failed';
+          const failMsg = this._getLocalizedFallbackPrompt(failKind, targetLang);
+          speakAndStandby(failMsg, 'error', 'Vision error');
           return validIntent;
+        } finally {
+          if (visionTimer) {
+            clearTimeout(visionTimer);
+            visionTimer = null;
+          }
         }
-
-        const targetRoute = this.routes.find((r) => r.id === validIntent.routeId);
-        if (!targetRoute) {
-          this.isProcessingIntent = false;
-          this.processVoiceCommand(rawTranscript);
-          return null;
-        }
-
-        const targetUrl = this._buildTargetUrlForIntent(targetRoute, validIntent, rawTranscript);
-        const spokenMsg = validIntent.response || this._getSpokenConfirm(targetRoute);
-        this.setRobotState('speaking', `Opening ${targetRoute.name}...`);
-        this.setTranscript(`✓ ${targetRoute.name}: "${spokenMsg}"`);
-        this._speakAndExecuteRoute(targetRoute, spokenMsg, targetUrl);
-        return validIntent;
-      } catch (err) {
-        if (timer) clearTimeout(timer);
-        this.isProcessingIntent = false;
-        this.processVoiceCommand(rawTranscript);
-        return null;
-      } finally {
-        this.isProcessingIntent = false;
       }
+
+      const targetRoute = this.routes.find((r) => r.id === validIntent.routeId);
+      if (!targetRoute) {
+        if (spokenTranscript) this.processVoiceCommand(spokenTranscript);
+        return null;
+      }
+
+      const targetUrl = this._buildTargetUrlForIntent(targetRoute, validIntent, spokenTranscript);
+      const spokenMsg = validIntent.response || this._getSpokenConfirm(targetRoute);
+      this.setRobotState('speaking', `Opening ${targetRoute.name}...`);
+      this.setTranscript(`✓ ${targetRoute.name}: "${spokenMsg}"`);
+      this._speakAndExecuteRoute(targetRoute, spokenMsg, targetUrl);
+      return validIntent;
     }
 
     _speakAndExecuteRoute(route, spokenText, overrideUrl = null) {
@@ -1307,12 +2005,22 @@
       }
     }
 
-    _onError(errMsg) {
+    _onError(errMsg, options = {}) {
       this._isStartingListening = false;
       this.isListeningCommand = false;
+      this.isRecordingAudio = false;
+      this._isPreparingAudioCapture = false;
+      this.isProcessingIntent = false;
 
+      if (this._errorRecoveryTimer) {
+        clearTimeout(this._errorRecoveryTimer);
+        this._errorRecoveryTimer = null;
+      }
+
+      const lang = (options && options.lang) || this.lastConfirmedLanguage || this.currentLanguage || 'en';
       const isPermissionDenied = Boolean(
-        errMsg && (errMsg.includes('denied') || errMsg.includes('permission') || errMsg.includes('not-allowed'))
+        (options && options.isPermissionDenied) ||
+        (errMsg && (errMsg.includes('denied') || errMsg.includes('permission') || errMsg.includes('not-allowed') || errMsg.includes('నిరాకరించ') || errMsg.includes('अस्वीकार')))
       );
 
       if (isPermissionDenied) {
@@ -1330,8 +2038,12 @@
         if (this.wakeToggleLabel) {
           this.wakeToggleLabel.textContent = 'Hands-Free: Microphone Access Denied';
         }
+        const permMsg = errMsg || this._getLocalizedFallbackPrompt('mic_denied', lang);
         this.setRobotState('error', 'Microphone blocked');
-        this.setTranscript(errMsg || 'Microphone access denied. Please allow microphone in browser settings.');
+        this.setTranscript(permMsg);
+        if (this.speechService && typeof this.speechService.speak === 'function') {
+          this._speakErrorOnce(permMsg);
+        }
         return;
       }
 
@@ -1340,14 +2052,58 @@
         return;
       }
 
-      this.setRobotState('error', 'Microphone notice');
-      this.setTranscript(errMsg || 'Audio notice. You can tap any feature directly.');
+      const displayMsg = errMsg || this._getLocalizedFallbackPrompt('service_unavailable', lang);
+      const statusLabel = (options && options.statusLabel) || 'Audio notice';
+      this.setRobotState('error', statusLabel);
+      this.setTranscript(displayMsg);
 
-      setTimeout(() => {
-        if (this.currentState === 'error') {
-          this._returnToStandby();
+      let ttsFinished = false;
+      const scheduleStandby = (delayMs = 400) => {
+        ttsFinished = true;
+        if (this._errorRecoveryTimer) clearTimeout(this._errorRecoveryTimer);
+        this._errorRecoveryTimer = setTimeout(() => {
+          this._errorRecoveryTimer = null;
+          if (this.currentState === 'error') {
+            this._returnToStandby();
+          }
+        }, delayMs);
+        if (this._errorRecoveryTimer && typeof this._errorRecoveryTimer.unref === 'function') {
+          this._errorRecoveryTimer.unref();
         }
-      }, 3000);
+      };
+
+      if (this.speechService && typeof this.speechService.speak === 'function') {
+        this._speakErrorOnce(displayMsg, () => scheduleStandby(50));
+        if (!ttsFinished) {
+          this._errorRecoveryTimer = setTimeout(() => {
+            this._errorRecoveryTimer = null;
+            if (this.currentState === 'error') {
+              this._returnToStandby();
+            }
+          }, 6000);
+          if (this._errorRecoveryTimer && typeof this._errorRecoveryTimer.unref === 'function') {
+            this._errorRecoveryTimer.unref();
+          }
+        }
+      } else {
+        scheduleStandby(1500);
+      }
+    }
+
+    _speakErrorOnce(msg, onEnd) {
+      if (!this.speechService || typeof this.speechService.speak !== 'function') {
+        if (onEnd) onEnd();
+        return;
+      }
+      const now = Date.now();
+      const normalized = String(msg || '').trim();
+      if (normalized && normalized === this._lastErrorSpokenText && (now - this._lastErrorSpokenAt) < 1200) {
+        if (onEnd) onEnd();
+        return;
+      }
+      this._lastErrorSpokenText = normalized;
+      this._lastErrorSpokenAt = now;
+      this.speechService.speak(normalized, onEnd);
     }
 
     _escapeHTML(str) {
