@@ -13,6 +13,8 @@
 
 class NightVisionCore {
     constructor(options = {}) {
+        const shared = (typeof window !== 'undefined' && window.ArgusShared) || null;
+        this._shared = options.shared || shared;
         // Mode: 'AUTO' | 'ON' | 'OFF'
         this.mode = options.mode || 'AUTO';
 
@@ -67,6 +69,16 @@ class NightVisionCore {
         });
     }
 
+    _t(key, fallback, vars = {}) {
+        const shared = this._shared || (typeof window !== 'undefined' && window.ArgusShared);
+        if (shared && shared.i18n && typeof shared.i18n.t === 'function') {
+            const lang = shared.language ? shared.language.getSaved() : 'en';
+            const translated = shared.i18n.t(key, lang, vars);
+            if (translated) return translated;
+        }
+        return String(fallback || '').replace(/\{([a-zA-Z0-9_]+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : ''));
+    }
+
     /**
      * Sets operating mode: 'AUTO' | 'ON' | 'OFF'
      */
@@ -81,7 +93,7 @@ class NightVisionCore {
             this.mode = normalized;
             this.evaluateEnhancementState();
 
-            const announcement = `Night Vision mode set to ${this.mode}.`;
+            const announcement = this._t('nv_mode_set', `Night Vision mode set to ${this.mode}.`, { mode: this.mode });
             this._announce(announcement);
 
             if (this.onStateChange) {
@@ -153,12 +165,12 @@ class NightVisionCore {
         if (this.mode === 'AUTO' && this.isLowLight !== prevLowLight) {
             if (this.isLowLight) {
                 if (this.isNearDarkness) {
-                    this._announce("Scene is near darkness. Visual detection may be unreliable.");
+                    this._announce(this._t('nv_near_darkness', "Scene is near darkness. Visual detection may be unreliable."));
                 } else {
-                    this._announce("Low light detected. Night vision enhancement active.");
+                    this._announce(this._t('nv_low_light_on', "Low light detected. Night vision enhancement active."));
                 }
             } else {
-                this._announce("Normal lighting restored. Night vision enhancement deactivated.");
+                this._announce(this._t('nv_normal_light', "Normal lighting restored. Night vision enhancement deactivated."));
             }
         }
 

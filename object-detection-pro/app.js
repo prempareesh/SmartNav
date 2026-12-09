@@ -71,12 +71,80 @@ function getColor(className, isReliable = true) {
     return classColors[className] || classColors['default'];
 }
 
-// Text-to-Speech
+// Shared Language & Speech Helpers
+const odShared = (typeof window !== 'undefined' && window.ArgusShared) ? window.ArgusShared : null;
+function odLang() {
+    if (odShared && odShared.language) return odShared.language.getSaved();
+    try {
+        const s = localStorage.getItem('argus_language_preference');
+        return (s === 'te' || s === 'hi') ? s : 'en';
+    } catch (e) {
+        return 'en';
+    }
+}
+function odT(key, fallback, vars = {}) {
+    const lang = odLang();
+    if (odShared && odShared.i18n) {
+        const val = odShared.i18n.t(key, lang, vars);
+        if (val) return val;
+    }
+    return String(fallback || '').replace(/\{([a-zA-Z0-9_]+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : ''));
+}
+function translateObj(name) {
+    if (odShared && odShared.i18n) {
+        return odShared.i18n.translateObjectLabel(name, odLang());
+    }
+    return name;
+}
+function applyObjectDetectionLocalization() {
+    const backBtn = document.querySelector && document.querySelector('.back-btn');
+    if (backBtn) backBtn.textContent = odT('od_back', 'BACK TO DASHBOARD');
+    const loadingP = document.querySelector && document.querySelector('#loading-screen p');
+    if (loadingP) loadingP.textContent = odT('od_status_loading', 'Initializing Neural Engine...');
+    const btnText = inspectSceneBtn && inspectSceneBtn.querySelector ? inspectSceneBtn.querySelector('.btn-text') : null;
+    if (btnText && !isInspectingScene) btnText.textContent = odT('od_inspect_btn', 'INSPECT SCENE');
+    if (speakSceneBtn) speakSceneBtn.textContent = odT('od_read_aloud', '🔊 READ ALOUD');
+
+    const cards = document.querySelectorAll ? document.querySelectorAll('.control-card') : [];
+    if (cards && cards[0]) {
+        const h3 = cards[0].querySelector('h3');
+        const p = cards[0].querySelector('p');
+        if (h3) h3.textContent = odT('od_voice_title', 'Voice Guidance');
+        if (p) p.textContent = odT('od_voice_desc', 'Speaks detected objects in real-time.');
+    }
+    if (cards && cards[1]) {
+        const h3 = cards[1].querySelector('h3');
+        const p = cards[1].querySelector('p');
+        if (h3) h3.textContent = odT('od_thresh_title', 'Accuracy Threshold');
+        if (p) p.textContent = odT('od_thresh_desc', 'Minimum confidence for detection.');
+    }
+    if (cards && cards[2]) {
+        const h3 = cards[2].querySelector('h3');
+        const p = cards[2].querySelector('p');
+        if (h3) h3.textContent = odT('od_scene_title', 'Scene Intelligence');
+        if (p) p.textContent = odT('od_scene_desc', 'Analyze unfamiliar objects, scene context, or medicine with multimodal vision.');
+    }
+}
+
+// Text-to-Speech (Language & Voice Aware)
 const synth = window.speechSynthesis;
 
 function speak(text, priority = false) {
     if (!synth || !voiceToggle || !voiceToggle.checked) return;
-    const cleanText = text.replace(/[*#_~`]/g, '');
+
+    if (odShared && odShared.speech && typeof odShared.speech.speak === 'function') {
+        odShared.speech.speak(text, {
+            lang: odLang(),
+            rate: 1.0,
+            pitch: 1.0,
+            volume: 1.0,
+            priority,
+            utteranceGlobalKey: '_objDetectUtterance'
+        });
+        return;
+    }
+
+    const cleanText = String(text || '').replace(/[*#_~`]/g, '');
 
     const doSpeak = () => {
         const utterance = new SpeechSynthesisUtterance(cleanText);
@@ -110,10 +178,14 @@ function speak(text, priority = false) {
 
 // 1. Initialize Neural AI & Camera
 async function init() {
+    applyObjectDetectionLocalization();
+    if (odShared && odShared.language) {
+        odShared.language.subscribe(() => applyObjectDetectionLocalization());
+    }
     try {
         console.log("Initializing TensorFlow COCO-SSD Model...");
         if (modelStatus) {
-            modelStatus.innerText = "LOADING AI MODEL...";
+            modelStatus.innerText = odT('od_status_loading', "LOADING AI MODEL...");
             modelStatus.style.color = "#FFD600";
         }
 
@@ -122,7 +194,7 @@ async function init() {
             model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
             console.log("✓ COCO-SSD Neural Model Ready");
             if (modelStatus) {
-                modelStatus.innerText = "MODEL READY";
+                modelStatus.innerText = odT('od_status_ready', "MODEL READY");
                 modelStatus.style.color = "#00E676";
             }
         } else {
@@ -138,11 +210,11 @@ async function init() {
         }
 
         if (camOk) {
-            speak("Object detection online. Scanning your surroundings.");
+            speak(odT('od_online', "Object detection online. Scanning your surroundings."));
             requestAnimationFrame(renderLoop);
         } else {
             if (modelStatus) {
-                modelStatus.innerText = "CAMERA OFF";
+                modelStatus.innerText = odT('od_status_cam_off', "CAMERA OFF");
                 modelStatus.style.color = "#FF1744";
             }
         }
@@ -151,7 +223,7 @@ async function init() {
         console.error("Initialization error:", err);
         if (loadingScreen) loadingScreen.classList.add('hide');
         if (modelStatus) {
-            modelStatus.innerText = "LOAD ERROR";
+            modelStatus.innerText = odT('od_status_err', "LOAD ERROR");
             modelStatus.style.color = "#FF1744";
         }
     }
@@ -501,19 +573,23 @@ function generateSpatialVoiceGuidance(tracks) {
     });
 
     const parts = [];
+    const joiner = odT('od_and', ' and ');
     if (centerItems.length > 0) {
-        parts.push(`${[...new Set(centerItems)].join(' and ')} ahead in center`);
+        const items = [...new Set(centerItems)].map(translateObj).join(joiner);
+        parts.push(odT('od_pos_center', `${items} ahead in center`, { items }));
     }
     if (leftItems.length > 0) {
-        parts.push(`${[...new Set(leftItems)].join(' and ')} on your left`);
+        const items = [...new Set(leftItems)].map(translateObj).join(joiner);
+        parts.push(odT('od_pos_left', `${items} on your left`, { items }));
     }
     if (rightItems.length > 0) {
-        parts.push(`${[...new Set(rightItems)].join(' and ')} on your right`);
+        const items = [...new Set(rightItems)].map(translateObj).join(joiner);
+        parts.push(odT('od_pos_right', `${items} on your right`, { items }));
     }
 
     const summaryKey = parts.join('; ');
     if (summaryKey && summaryKey !== lastSpokenSummary) {
-        const phrase = "I see " + parts.join(', and ') + ".";
+        const phrase = odT('od_i_see', `I see ${parts.join(', and ')}.`, { summary: parts.join(', ') });
         speak(phrase);
         lastSpokenSummary = summaryKey;
         speechCooldown = now + 4500; // 4.5 second cooldown between spatial announcements
@@ -558,7 +634,7 @@ async function inspectSceneWithVisionAI() {
         if (inspectSceneBtn) {
             inspectSceneBtn.disabled = true;
             inspectSceneBtn.classList.add('loading');
-            inspectSceneBtn.querySelector('.btn-text').innerText = "ANALYZING SCENE...";
+            inspectSceneBtn.querySelector('.btn-text').innerText = odT('od_analyzing_btn', "ANALYZING SCENE...");
         }
 
         // Open AI scene panel in loading state
@@ -566,14 +642,14 @@ async function inspectSceneWithVisionAI() {
             aiScenePanel.classList.remove('hidden');
         }
         if (aiSceneContent) {
-            aiSceneContent.innerHTML = `<span style="color: #00F2FE;">🔍 Capturing camera snapshot and analyzing scene with NVIDIA Vision AI...</span>`;
+            aiSceneContent.innerHTML = `<span style="color: #00F2FE;">🔍 ${odT('od_analyzing_panel', 'Capturing camera snapshot and analyzing scene with Vision AI...')}</span>`;
         }
 
-        speak("Analyzing scene with Vision AI.", true);
+        speak(odT('od_analyzing_speech', "Analyzing scene with Vision AI."), true);
 
         // 1. Capture current video frame
         const snapshotBase64 = captureCameraSnapshot();
-        const userLanguage = localStorage.getItem('argus_language_preference') || 'en';
+        const userLanguage = odLang();
 
         // 2. Query secure backend endpoint with 35s timeout
         const abortCtrl = new AbortController();
@@ -612,17 +688,17 @@ async function inspectSceneWithVisionAI() {
         console.error("Multimodal scene inspection error:", err);
         const isTimeout = err.name === 'AbortError';
         const displayErr = isTimeout ? 'Vision AI request timed out. Please try again.' : err.message;
-        const userNotice = `⚠️ Could not complete scene analysis: ${displayErr}`;
+        const userNotice = `⚠️ ${odT('od_scene_prefix', `Could not complete scene analysis: ${displayErr}`, { err: displayErr })}`;
         if (aiSceneContent) {
             aiSceneContent.innerText = userNotice;
         }
-        speak("Scene analysis unavailable. Please try again.");
+        speak(odT('od_scene_failed', "Scene analysis unavailable. Please try again."));
     } finally {
         isInspectingScene = false;
         if (inspectSceneBtn) {
             inspectSceneBtn.disabled = false;
             inspectSceneBtn.classList.remove('loading');
-            inspectSceneBtn.querySelector('.btn-text').innerText = "INSPECT SCENE";
+            inspectSceneBtn.querySelector('.btn-text').innerText = odT('od_inspect_btn', "INSPECT SCENE");
         }
     }
 }

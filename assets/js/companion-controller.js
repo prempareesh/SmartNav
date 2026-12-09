@@ -16,6 +16,10 @@
 (function (root) {
   'use strict';
 
+  const ArgusShared = (typeof window !== 'undefined' && window.ArgusShared) ||
+                      (typeof global !== 'undefined' && global.ArgusShared) ||
+                      (typeof require !== 'undefined' ? require('./argus-shared.js') : null);
+
   class ArgusCompanionController {
     constructor() {
       this.speechService = null;
@@ -38,7 +42,14 @@
       this.INTENT_REQUEST_TIMEOUT_MS = 10500;
       this.VISION_REQUEST_TIMEOUT_MS = 10500;
       this._wakeCommandDelayTimer = null;
+      this._tapCommandDelayTimer = null;
+      this._wakeInitTimer = null;
       this._standbyRecoveryTimer = null;
+      this._profileSyncTimer = null;
+      this._windowListeners = [];
+      this._interactionEpoch = 0;
+      this._wakeSessionId = 0;
+      this._commandSessionId = 0;
       this._lastWakeUtterance = '';
       this._lastWakeTimestamp = 0;
       this._errorRecoveryTimer = null;
@@ -47,11 +58,18 @@
       this._audioFallbackRetried = false;
       this.currentState = 'idle'; // idle | listening-wake | listening | processing | speaking | error
 
-      // Active Language (en, te, hi) & most recently confirmed spoken language
-      this.currentLanguage = (root.ArgusProfile && root.ArgusProfile.ProfileStorage)
+      // Strict separation:
+      // 1. savedAppLanguage: user's saved application preference in localStorage
+      // 2. detectedRequestLanguage: language detected in the most recent spoken utterance
+      // 3. activeResponseLanguage: language used for the current response & TTS
+      const initialSavedLang = (root.ArgusProfile && root.ArgusProfile.ProfileStorage)
         ? root.ArgusProfile.ProfileStorage.getLanguagePreference()
-        : 'en';
-      this.lastConfirmedLanguage = this.currentLanguage || 'en';
+        : (ArgusShared ? ArgusShared.language.getSaved() : 'en');
+      this.savedAppLanguage = initialSavedLang || 'en';
+      this.currentLanguage = this.savedAppLanguage;
+      this.detectedRequestLanguage = this.savedAppLanguage;
+      this.activeResponseLanguage = this.savedAppLanguage;
+      this.lastConfirmedLanguage = this.savedAppLanguage;
 
       this.commandTimeoutTimer = null;
       this.wakeRestartTimer = null;
@@ -261,70 +279,122 @@
         }
       }
 
-      // Restore saved Hands-Free preference if previously enabled
+      // Restore saved Hands-Free preference only when SpeechRecognition is genuinely available
       try {
         const savedWake = localStorage.getItem('argus_wake_word_enabled');
-        if (savedWake === 'true') {
+        const supportsWake = Boolean(this.speechService && typeof this.speechService.isSupported === 'function' && this.speechService.isSupported());
+        if (!supportsWake && this.wakeToggleLabel) {
+          this.wakeToggleLabel.textContent = this._getUiLabel('wake_unsupported');
+        }
+        if (savedWake === 'true' && supportsWake) {
           // Defer activation slightly to let page settle
-          setTimeout(() => {
-            this.toggleWakeWord(true, false);
+          this._wakeInitTimer = setTimeout(() => {
+            this._wakeInitTimer = null;
+            this.toggleWakeWord(true);
           }, 600);
+          if (this._wakeInitTimer && typeof this._wakeInitTimer.unref === 'function') {
+            this._wakeInitTimer.unref();
+          }
         }
       } catch (e) {}
 
-      // Listen for profile save and language change events
-      if (typeof window !== 'undefined') {
-        window.addEventListener('storage', (e) => {
+      // Listen for profile save, language change, and page teardown events cleanly
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        const onStorage = (e) => {
           if (e.key === 'argus_user_profile') {
             this.syncUserProfile();
           }
           if (e.key === 'argus_language_preference' && e.newValue) {
             this.setLanguage(e.newValue, false);
           }
-        });
-        window.addEventListener('argus_profile_updated', () => {
+        };
+        const onProfileUpdated = () => {
           this.syncUserProfile();
-        });
-        window.addEventListener('argus_language_changed', (e) => {
+        };
+        const onLanguageChanged = (e) => {
           if (e.detail && e.detail.language) {
             this.setLanguage(e.detail.language, false);
           }
-        });
+        };
+        const onPageTeardown = () => {
+          this._stopAllListening();
+        };
+        window.addEventListener('storage', onStorage);
+        window.addEventListener('argus_profile_updated', onProfileUpdated);
+        window.addEventListener('argus_language_changed', onLanguageChanged);
+        window.addEventListener('pagehide', onPageTeardown);
+        window.addEventListener('beforeunload', onPageTeardown);
+        this._windowListeners.push(
+          ['storage', onStorage],
+          ['argus_profile_updated', onProfileUpdated],
+          ['argus_language_changed', onLanguageChanged],
+          ['pagehide', onPageTeardown],
+          ['beforeunload', onPageTeardown]
+        );
       }
 
       // Fast periodic check (600ms) to ensure instantaneous update across all components
       if (typeof root !== 'undefined' && typeof root.setInterval === 'function') {
-        const syncTimer = root.setInterval(() => this.syncUserProfile(), 600);
-        if (syncTimer && typeof syncTimer.unref === 'function') {
-          syncTimer.unref();
+        this._profileSyncTimer = root.setInterval(() => this.syncUserProfile(), 600);
+        if (this._profileSyncTimer && typeof this._profileSyncTimer.unref === 'function') {
+          this._profileSyncTimer.unref();
         }
       }
     }
 
-    setLanguage(langCode, syncStorage = true) {
+    destroy() {
+      this._stopAllListening();
+      if (this._profileSyncTimer && typeof clearInterval === 'function') {
+        clearInterval(this._profileSyncTimer);
+        this._profileSyncTimer = null;
+      }
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        for (const [ev, fn] of this._windowListeners) {
+          try { window.removeEventListener(ev, fn); } catch (e) {}
+        }
+      }
+      this._windowListeners = [];
+      if (this.robot3D && typeof this.robot3D.destroy === 'function') {
+        this.robot3D.destroy();
+      }
+    }
+
+    setLanguage(langCode, syncStorage = true, options = {}) {
       const code = (langCode === 'te' || langCode === 'hi') ? langCode : 'en';
+      const preserveSavedPreference = Boolean(options && options.preserveSavedPreference);
+      const preserveHeaderSelect = Boolean(options && options.preserveHeaderSelect);
+
       this.currentLanguage = code;
+      this.activeResponseLanguage = code;
       this.lastConfirmedLanguage = code;
+
+      if (!preserveSavedPreference) {
+        this.savedAppLanguage = code;
+      }
 
       const storage = (typeof root !== 'undefined' && root.localStorage)
         ? root.localStorage
         : ((typeof window !== 'undefined' && window.localStorage) ? window.localStorage : null);
 
-      if (syncStorage && root.ArgusProfile && root.ArgusProfile.ProfileStorage) {
-        root.ArgusProfile.ProfileStorage.setLanguagePreference(code, storage);
-      } else if (storage) {
-        try {
-          storage.setItem('argus_language_preference', code);
-        } catch (e) {}
+      if (syncStorage && !preserveSavedPreference) {
+        if (root.ArgusProfile && root.ArgusProfile.ProfileStorage) {
+          root.ArgusProfile.ProfileStorage.setLanguagePreference(code, storage);
+        } else if (storage) {
+          try {
+            storage.setItem('argus_language_preference', code);
+          } catch (e) {}
+        }
       }
 
-      if (this.headerLanguageSelect && this.headerLanguageSelect.value !== code) {
+      if (!preserveHeaderSelect && this.headerLanguageSelect && this.headerLanguageSelect.value !== code) {
         this.headerLanguageSelect.value = code;
       }
 
-      const modalLangSelect = document.getElementById('manual-language-select');
-      if (modalLangSelect && modalLangSelect.value !== code) {
-        modalLangSelect.value = code;
+      if (!preserveSavedPreference) {
+        const modalLangSelect = document.getElementById('manual-language-select');
+        if (modalLangSelect && modalLangSelect.value !== code) {
+          modalLangSelect.value = code;
+        }
       }
 
       if (this.speechService && typeof this.speechService.setLanguage === 'function') {
@@ -340,6 +410,10 @@
 
     _getUiLabel(key, langOverride = null) {
       const lang = langOverride || this.currentLanguage || this.lastConfirmedLanguage || 'en';
+      if (ArgusShared && ArgusShared.i18n) {
+        const sharedVal = ArgusShared.i18n.t(key, lang);
+        if (sharedVal) return sharedVal;
+      }
       const labels = {
         en: {
           ready: 'Ready',
@@ -430,6 +504,10 @@
               onSpeakingChange: (speaking) => this._onSpeakingChange(speaking),
               onError: (errMsg) => this._onError(errMsg)
             });
+
+      if (this.speechService && typeof this.speechService.setLanguage === 'function') {
+        this.speechService.setLanguage(this.savedAppLanguage || this.currentLanguage || 'en');
+      }
     }
 
     syncUserProfile() {
@@ -494,8 +572,15 @@
       if (this.isModalActive()) return;
 
       if (!this.speechService || !this.speechService.isSupported()) {
+        const lang = this.savedAppLanguage || this.currentLanguage || 'en';
+        this.wakeWordEnabled = false;
+        this.isListeningWakeWord = false;
         this.setRobotState('error', 'Speech not supported in browser');
-        this.setTranscript('Hands-free mode requires Speech Recognition support (Google Chrome or Microsoft Edge).');
+        this.setTranscript(this._getUiLabel('wake_unsupported', lang) || 'Hands-free mode requires Speech Recognition support (Chrome, Edge, or Safari). Tap to Speak still works.');
+        if (this.wakeToggleBtn) {
+          this.wakeToggleBtn.classList.remove('is-active');
+          this.wakeToggleBtn.setAttribute('aria-pressed', 'false');
+        }
         if (this.wakeToggleLabel) {
           this.wakeToggleLabel.textContent = 'Speech Not Supported';
         }
@@ -516,6 +601,7 @@
       }
 
       if (nextState) {
+        this._interactionEpoch++;
         if (this.wakeToggleLabel) {
           this.wakeToggleLabel.textContent = 'Hands-Free: Starting Microphone...';
         }
@@ -526,6 +612,7 @@
         this.startWakeWordListening();
       } else {
         // Disabled
+        this._interactionEpoch++;
         this._stopAllListening();
         if (this.wakeToggleLabel) {
           this.wakeToggleLabel.textContent = 'Hands-Free: Tap to Enable "Hey Argus"';
@@ -539,12 +626,18 @@
      * Starts listening strictly for the wake word: "Hey Argus" or "Argus"
      */
     startWakeWordListening() {
-      if (!this.wakeWordEnabled || this.isModalActive() || this.isSpeaking) {
+      if (!this.wakeWordEnabled || this.isModalActive() || this.isSpeaking || this.isRecordingAudio || this.isProcessingIntent) {
         return;
       }
 
       if (!this.speechService || !this.speechService.isSupported()) return;
 
+      // Ensure passive ASR tracks user's chosen application language unless explicitly switched
+      if (this.savedAppLanguage && typeof this.speechService.setLanguage === 'function') {
+        this.speechService.setLanguage(this.savedAppLanguage);
+      }
+
+      const wakeSessionId = ++this._wakeSessionId;
       this.isListeningWakeWord = true;
       this.isListeningCommand = false;
 
@@ -557,6 +650,7 @@
       }
 
       this.speechService.startListening((transcript, isFinal, alternatives) => {
+        if (wakeSessionId !== this._wakeSessionId || !this.isListeningWakeWord) return;
         this.handleWakeSpeechResult(transcript, isFinal, alternatives);
       }, { isWakeWord: true });
     }
@@ -587,7 +681,7 @@
      * Guarded phonetic ASR wake approximations (require greeting prefix so bare month names never trigger).
      */
     _getApproxWakeBody() {
-      const enApprox = "(?:hey|hay|hi|hello|halo|ok|okay)[\\s-]+(?:august|argo)";
+      const enApprox = "(?:he|hey|hay|hi|hello|halo|ok|okay|ai|ye)[\\s-]+(?:august|argo|arkas|augus|argas|argos|orgus|urgus)";
       const teApprox = "(?:హే|హాయ్|హై|ఓకే)[\\s-]+(?:ఆగస్|ఆగస్ట్|ఆగస్టు)";
       const hiApprox = "(?:हे|हाय|है|हलो|हेलो|ओके)[\\s-]+(?:अगस्त|आगस)";
       return `${enApprox}|${teApprox}|${hiApprox}`;
@@ -746,7 +840,9 @@
         '✓ "Hey Argus" detected'
       );
 
+      const epoch = this._interactionEpoch;
       const launchWakeCommandCapture = () => {
+        if (epoch !== this._interactionEpoch || this.isModalActive()) return;
         const hasAudioCapture = Boolean(
           this.speechService &&
           typeof this.speechService.supportsAudioRecording === 'function' &&
@@ -763,9 +859,11 @@
 
       if (this.speechService) {
         this.speechService.speak(greeting, () => {
+          if (epoch !== this._interactionEpoch) return;
           // Acoustic guard delay (200ms) so speaker resonance finishes completely
           this._wakeCommandDelayTimer = setTimeout(() => {
             this._wakeCommandDelayTimer = null;
+            if (epoch !== this._interactionEpoch) return;
             launchWakeCommandCapture();
           }, 200);
         });
@@ -780,11 +878,17 @@
     startCommandListening() {
       if (this.isModalActive() || this.isSpeaking) return;
 
+      const epoch = ++this._interactionEpoch;
+      const cmdSessionId = ++this._commandSessionId;
       this.isListeningWakeWord = false;
       this.isListeningCommand = true;
       this._isStartingListening = false;
 
-      this.setRobotState('listening', "I'm listening...");
+      if (this.savedAppLanguage && this.speechService && typeof this.speechService.setLanguage === 'function') {
+        this.speechService.setLanguage(this.savedAppLanguage);
+      }
+
+      this.setRobotState('listening', this._getUiLabel('listening', this.savedAppLanguage || this.currentLanguage));
       this.setTranscript('Listening for your command (e.g. "Open VisionAid")...');
 
       if (this.voiceHintText) {
@@ -799,12 +903,14 @@
 
       // Command timeout guard (7.5 seconds of silence)
       this.commandTimeoutTimer = setTimeout(() => {
-        if (this.isListeningCommand) {
+        this.commandTimeoutTimer = null;
+        if (epoch === this._interactionEpoch && cmdSessionId === this._commandSessionId && this.isListeningCommand) {
           this.handleCommandTimeout();
         }
       }, 7500);
 
       this.speechService.startListening((transcript, isFinal) => {
+        if (cmdSessionId !== this._commandSessionId || !this.isListeningCommand) return;
         this.handleCommandSpeechResult(transcript, isFinal);
       }, { isWakeWord: false });
     }
@@ -852,11 +958,13 @@
         this.commandTimeoutTimer = null;
       }
 
+      const epoch = ++this._interactionEpoch;
       this._stopAllListening();
       let timeoutMsg;
-      if (this.currentLanguage === 'te') {
+      const errLang = this.lastConfirmedLanguage || this.currentLanguage || 'en';
+      if (errLang === 'te') {
         timeoutMsg = "నాకు ఎలాంటి ఆదేశం వినిపించలేదు. మాట్లాడటానికి నొక్కండి లేదా 'హాయ్ ఆర్గస్' అనండి.";
-      } else if (this.currentLanguage === 'hi') {
+      } else if (errLang === 'hi') {
         timeoutMsg = "मुझे कोई कमांड नहीं सुनाई दी। बोलने के लिए टैप करें या 'हाय आर्गस' कहें।";
       } else {
         timeoutMsg = "I didn't hear a command. Tap to speak or say 'Hey Argus' anytime.";
@@ -865,6 +973,7 @@
 
       if (this.speechService) {
         this.speechService.speak(timeoutMsg, () => {
+          if (epoch !== this._interactionEpoch) return;
           this._returnToStandby();
         });
       } else {
@@ -873,19 +982,46 @@
     }
 
     _returnToStandby() {
-      this.setRobotState('idle', this._getUiLabel('ready'));
-      if (this.wakeWordEnabled && !this.isModalActive()) {
-        setTimeout(() => this.startWakeWordListening(), 300);
+      if (this.wakeRestartTimer) {
+        clearTimeout(this.wakeRestartTimer);
+        this.wakeRestartTimer = null;
+      }
+      const epoch = this._interactionEpoch;
+      this.setRobotState('idle', this._getUiLabel('ready', this.savedAppLanguage || this.currentLanguage));
+      if (this.wakeWordEnabled && !this.isModalActive() && !this.isRecordingAudio && !this.isProcessingIntent) {
+        this.wakeRestartTimer = setTimeout(() => {
+          this.wakeRestartTimer = null;
+          if (epoch === this._interactionEpoch && this.wakeWordEnabled && !this.isModalActive() && !this.isSpeaking && !this.isRecordingAudio && !this.isProcessingIntent) {
+            this.startWakeWordListening();
+          }
+        }, 300);
+        if (this.wakeRestartTimer && typeof this.wakeRestartTimer.unref === 'function') {
+          this.wakeRestartTimer.unref();
+        }
       }
     }
 
     _stopAllListening() {
+      this._wakeSessionId++;
+      this._commandSessionId++;
       this.isListeningWakeWord = false;
       this.isListeningCommand = false;
       this._isStartingListening = false;
       if (this.commandTimeoutTimer) {
         clearTimeout(this.commandTimeoutTimer);
         this.commandTimeoutTimer = null;
+      }
+      if (this.wakeRestartTimer) {
+        clearTimeout(this.wakeRestartTimer);
+        this.wakeRestartTimer = null;
+      }
+      if (this._wakeInitTimer) {
+        clearTimeout(this._wakeInitTimer);
+        this._wakeInitTimer = null;
+      }
+      if (this._tapCommandDelayTimer) {
+        clearTimeout(this._tapCommandDelayTimer);
+        this._tapCommandDelayTimer = null;
       }
       if (this._wakeCommandDelayTimer) {
         clearTimeout(this._wakeCommandDelayTimer);
@@ -911,6 +1047,7 @@
      */
     handleTapToSpeak() {
       if (this.isModalActive() || this.isProcessingIntent) return;
+      this._interactionEpoch++;
       this._audioFallbackRetried = false;
 
       // Second tap during audio recording stops recording early to submit right away
@@ -966,8 +1103,11 @@
 
       // If in wake-word listening mode, tapping Tap to Speak directly activates command listening!
       if (this.isListeningWakeWord) {
-        this.speechService.stopListening();
-        setTimeout(() => {
+        const tapEpoch = this._interactionEpoch;
+        this._stopAllListening();
+        this._tapCommandDelayTimer = setTimeout(() => {
+          this._tapCommandDelayTimer = null;
+          if (tapEpoch !== this._interactionEpoch) return;
           this.startCommandListening();
         }, 120);
         return;
@@ -981,23 +1121,20 @@
 
     async _startMultilingualAudioCapture(options = {}) {
       if (this.isRecordingAudio || this._isPreparingAudioCapture || this.isProcessingIntent) return;
+      const epoch = ++this._interactionEpoch;
       this._stopAllListening();
-      if (this._errorRecoveryTimer) {
-        clearTimeout(this._errorRecoveryTimer);
-        this._errorRecoveryTimer = null;
-      }
       this._audioCaptureCancelled = false;
       this._isPreparingAudioCapture = true;
 
       const lang = this.lastConfirmedLanguage || this.currentLanguage || 'en';
       const skipListeningPrompt = Boolean(options && options.skipListeningPrompt);
-      const cueTimeoutMs = Math.min(Math.max(Number(options && options.cueTimeoutMs) || 7000, 100), 12000);
-      const maxDurationMs = Math.min(Math.max(Number(options && options.maxDurationMs) || 6000, 1500), 10000);
+      const cueTimeoutMs = Math.min(Math.max(Number(options && options.cueTimeoutMs) || 2600, 100), 12000);
+      const maxDurationMs = Math.min(Math.max(Number(options && options.maxDurationMs) || 8500, 1500), 12000);
       const listenCue = this._getLocalizedFallbackPrompt('listening_prompt', lang);
-      this.setRobotState('listening', 'Listening (EN / TE / HI)...');
+      this.setRobotState('listening', this._getUiLabel('listening_multi', lang) || 'Listening (EN / TE / HI)...');
       this.setTranscript(`${listenCue} Speak naturally in English, Telugu, or Hindi, then tap again when done.`);
 
-      // Wait cleanly for concise listening prompt before opening mic so Telugu/Hindi TTS cannot race with isSpeaking
+      // Ensure TTS speaks inside user interaction gesture with a short bounded cap
       if (!skipListeningPrompt && this.speechService && typeof this.speechService.speak === 'function') {
         await new Promise((resolve) => {
           let settled = false;
@@ -1030,24 +1167,24 @@
       }
 
       this._isPreparingAudioCapture = false;
-      if (this._audioCaptureCancelled || this.isModalActive()) {
+      if (epoch !== this._interactionEpoch || this._audioCaptureCancelled || this.isModalActive()) {
         return;
       }
 
       this.isRecordingAudio = true;
-      this.setRobotState('listening', 'Listening (EN / TE / HI)...');
+      this.setRobotState('listening', this._getUiLabel('listening_multi', lang) || 'Listening (EN / TE / HI)...');
 
       try {
         const rec = await this.speechService.recordAudioCommand({ maxDurationMs });
         this.isRecordingAudio = false;
 
+        if (epoch !== this._interactionEpoch || this._audioCaptureCancelled) {
+          return;
+        }
+
         if (!rec || !rec.ok) {
           const reason = (rec && rec.reason) || 'no-speech';
-          if (reason === 'cancelled') {
-            this._returnToStandby();
-            return;
-          }
-          if (reason === 'busy') {
+          if (reason === 'cancelled' || reason === 'busy') {
             this._returnToStandby();
             return;
           }
@@ -1055,7 +1192,7 @@
             this._onError(this._getLocalizedFallbackPrompt('mic_denied', lang), {
               isPermissionDenied: true,
               lang,
-              statusLabel: 'Microphone blocked'
+              statusLabel: this._getUiLabel('mic_blocked', lang) || 'Microphone blocked'
             });
             return;
           }
@@ -1069,11 +1206,9 @@
             : (reason === 'unsupported-format' || reason === 'unsupported')
               ? 'unsupported_audio'
               : 'no_speech';
-          const statusLabel = errKind === 'too_large'
-            ? 'Recording too long'
-            : errKind === 'unsupported_audio'
-              ? 'Audio format unsupported'
-              : 'No speech detected';
+          const statusLabel = this._getUiLabel(errKind, lang) || (
+            errKind === 'too_large' ? 'Recording too long' : errKind === 'unsupported_audio' ? 'Audio format unsupported' : 'No speech detected'
+          );
           this._onError(this._getLocalizedFallbackPrompt(errKind, lang), { kind: errKind, lang, statusLabel });
           return;
         }
@@ -1088,10 +1223,11 @@
       } catch (err) {
         this.isRecordingAudio = false;
         this._isPreparingAudioCapture = false;
+        if (epoch !== this._interactionEpoch) return;
         this._onError(this._getLocalizedFallbackPrompt('network_error', lang), {
           kind: 'network_error',
           lang,
-          statusLabel: 'Audio capture error'
+          statusLabel: this._getUiLabel('network_error', lang) || 'Audio capture error'
         });
       }
     }
@@ -1208,7 +1344,17 @@
     _isExplicitModuleCommand(normalizedText, rawTranscript = '') {
       const candidate = (normalizedText || rawTranscript || '').toLowerCase().trim();
       if (!candidate) return false;
-      const explicitRe = /^(?:(?:open|start|launch|turn\s+on|enable|activate)\s+)?(?:path\s*guide(?:\s+pro)?|object\s+detection(?:\s+pro)?|vision\s*aid(?:\s+ai)?|visual\s+explanation|queue\s+detector|queue\s+detection|optima(?:\s+vision)?|camera\s+check|night\s+vision|emergency\s+sos|profile(?:\s+settings|\s+setup)?)$|^(?:పాత్\s*గైడ్(?:\s+ప్రో)?|ఆబ్జెక్ట్\s*డిటెక్షన్(?:\s+ప్రో)?|విజన్\s*ఎయిడ్|క్యూ\s+డిటెక్టర్|ఆప్టిమా\s+విజన్|నైట్\s+విజన్|ఎమర్జెన్సీ\s+ఎస్ఓఎస్|ప్రొఫైల్)(?:\s+(?:తెరువు|ఓపెన్\s+చేయి|ప్రారంభించు|ఆన్\s+చేయి))?$|^(?:पाथ\s*गाइड(?:\s+प्रो)?|ऑब्जेक्ट\s*डिटेक्शन(?:\s+प्रो)?|विज़न\s*एड|कतार\s+डिटेक्टर|क्यू\s+डिटेक्टर|ऑप्टिमा\s+विज़न|नाइट\s+विज़न|इमरजेंसी\s+एसओएस|प्रोफ़ाइल)(?:\s+(?:खोलो|खोलें|शुरू\s+करो|चालू\s+करो))?$/i;
+      const enMod = "(?:path\\s*guide(?:\\s+pro)?|object\\s+detection(?:\\s+pro)?|vision\\s*aid(?:\\s+ai)?|visual\\s+explanation|queue\\s+detector|queue\\s+detection|optima(?:\\s+vision)?|camera\\s+check|night\\s+vision|emergency\\s+sos|profile(?:\\s+settings|\\s+setup)?)";
+      const teMod = "(?:పాత్\\s*గైడ్(?:\\s+ప్రో)?|ఆబ్జెక్ట్\\s*డిటెక్షన్(?:\\s+ప్రో)?|విజన్\\s*ఎయిడ్|క్యూ\\s+డిటెక్టర్|ఆప్టిమా\\s+విజన్|నైట్\\s+విజన్|ఎమర్జెన్సీ\\s+ఎస్ఓఎస్|ప్రొఫైల్)";
+      const hiMod = "(?:पाथ\\s*गाइड(?:\\s+प्रो)?|ऑब्जेक्ट\\s*डिटेक्शन(?:\\s+प्रो)?|विज़न\\s*एड|कतार\\s+डिटेक्टर|क्यू\\s+डिटेक्टर|ऑप्टिमा\\s+विज़न|नाइट\\s+विज़न|इमरजेंसी\\s+एसओएस|प्रोफ़ाइल)";
+      const teVerb = "(?:తెరువు|ఓపెన్\\s+చేయి|ప్రారంభించు|ఆన్\\s+చేయి)";
+      const hiVerb = "(?:खोलो|खोलें|शुरू\\s+करो|चालू\\s+करो)";
+      const explicitRe = new RegExp(
+        `^(?:(?:open|start|launch|turn\\s+on|enable|activate)\\s+)?${enMod}$|` +
+        `^(?:${teVerb}\\s+)?${teMod}(?:\\s+${teVerb})?$|` +
+        `^(?:${hiVerb}\\s+)?${hiMod}(?:\\s+${hiVerb})?$`,
+        'i'
+      );
       return explicitRe.test(candidate);
     }
 
@@ -1513,7 +1659,7 @@
       return this._sendIntentRequest({
         audio: audioDataUrl,
         audioMimeType,
-        language: this.currentLanguage || 'en',
+        language: this.savedAppLanguage || this.currentLanguage || 'en',
         autoDetectLanguage: this.autoDetectLanguage,
         conversationHistory: this.conversationHistory,
         userName: this.getUserDisplayName()
@@ -1532,7 +1678,7 @@
       }
       return this._sendIntentRequest({
         transcript: String(rawTranscript || '').trim().slice(0, 500),
-        language: this.currentLanguage || 'en',
+        language: this.savedAppLanguage || this.currentLanguage || 'en',
         autoDetectLanguage: this.autoDetectLanguage,
         conversationHistory: this.conversationHistory,
         userName: this.getUserDisplayName(),
@@ -1661,7 +1807,9 @@
     }
 
     async _executeIntentResult(validIntent, spokenTranscript, fetchFn) {
+      const execEpoch = this._interactionEpoch;
       const speakAndStandby = (msg, state = 'speaking', label = 'Argus is responding...') => {
+        if (execEpoch !== this._interactionEpoch) return;
         this.setRobotState(state, label);
         this.setTranscript(msg);
         if (this._standbyRecoveryTimer) {
@@ -1669,9 +1817,10 @@
           this._standbyRecoveryTimer = null;
         }
         const queueStandby = (delayMs) => {
+          if (execEpoch !== this._interactionEpoch) return;
           this._standbyRecoveryTimer = setTimeout(() => {
             this._standbyRecoveryTimer = null;
-            if (!this.isRecordingAudio && !this.isProcessingIntent && !this.isListeningCommand) {
+            if (execEpoch === this._interactionEpoch && !this.isRecordingAudio && !this.isProcessingIntent && !this.isListeningCommand && !this._isPreparingAudioCapture) {
               this._returnToStandby();
             }
           }, delayMs);
@@ -1686,13 +1835,23 @@
         }
       };
 
-      // Sync detected/requested response language seamlessly when auto-detect is enabled
-      const targetLang = validIntent.responseLanguage || validIntent.detectedLanguage || this.lastConfirmedLanguage || this.currentLanguage;
+      // Strictly separate savedAppLanguage vs per-turn detected/response language
+      const detectedLang = (validIntent.detectedLanguage === 'en' || validIntent.detectedLanguage === 'te' || validIntent.detectedLanguage === 'hi')
+        ? validIntent.detectedLanguage
+        : (this.currentLanguage || 'en');
+      this.detectedRequestLanguage = detectedLang;
+
+      const targetLang = validIntent.responseLanguage || detectedLang || this.lastConfirmedLanguage || this.currentLanguage;
       if (targetLang === 'en' || targetLang === 'te' || targetLang === 'hi') {
         this.lastConfirmedLanguage = targetLang;
+        this.activeResponseLanguage = targetLang;
       }
-      if (this.autoDetectLanguage && targetLang && targetLang !== this.currentLanguage) {
+
+      if (validIntent.intent === 'language_switch') {
         this.setLanguage(targetLang, true);
+      } else if (this.autoDetectLanguage && targetLang && targetLang !== this.currentLanguage) {
+        // Speak current response in the detected/requested language without overwriting user's saved preference
+        this.setLanguage(targetLang, false, { preserveSavedPreference: true, preserveHeaderSelect: true });
       }
 
       if (validIntent.intent === 'cancel') {
@@ -2008,10 +2167,26 @@
         this.robot3D.setState(state, statusText);
       }
 
+      // Sync status pill / waveform indicator attributes & visibility
+      if (this.wakeToggleBtn && this.wakeToggleBtn.classList) {
+        this.wakeToggleBtn.classList.toggle('active-listening', state === 'listening' || state === 'listening-wake');
+        this.wakeToggleBtn.classList.toggle('state-error', state === 'error');
+        this.wakeToggleBtn.classList.toggle('state-processing', state === 'processing');
+        this.wakeToggleBtn.classList.toggle('state-speaking', state === 'speaking');
+      }
+      if (this.robotStatusPill && this.robotStatusPill.style) {
+        this.robotStatusPill.style.display = (state === 'listening' || state === 'listening-wake') ? 'inline-flex' : 'none';
+      }
+      if (this.transcriptCard && this.transcriptCard.classList) {
+        this.transcriptCard.classList.toggle('has-error', state === 'error');
+      }
+
       // Update button visual state
       if (this.tapButton) {
         this.tapButton.classList.toggle('is-listening', state === 'listening' || state === 'listening-wake');
         this.tapButton.classList.toggle('is-speaking', state === 'speaking');
+        this.tapButton.classList.toggle('is-error', state === 'error');
+        this.tapButton.classList.toggle('is-processing', state === 'processing');
       }
 
       if (this.tapButtonLabel) {
@@ -2066,31 +2241,37 @@
 
     _onListeningChange(listening) {
       this.isListening = listening;
+      const uiLang = this.savedAppLanguage || this.currentLanguage || 'en';
 
       if (listening) {
         this._isStartingListening = false;
         if (this.wakeWordEnabled && this.isListeningWakeWord) {
-          this.setRobotState('listening-wake', 'Listening for "Hey Argus"...');
+          this.setRobotState('listening-wake', this._getUiLabel('listening_wake', uiLang) || 'Listening for "Hey Argus"...');
           if (this.wakeToggleLabel) {
             this.wakeToggleLabel.textContent = 'Hands-Free: Listening for "Hey Argus"';
           }
         } else if (this.isListeningCommand) {
-          this.setRobotState('listening', "I'm listening...");
+          this.setRobotState('listening', this._getUiLabel('listening', uiLang) || "I'm listening...");
         }
       } else {
         this._isStartingListening = false;
 
         // If in wake-listening mode and browser session timed out due to silence, safely restart
-        if (this.wakeWordEnabled && this.isListeningWakeWord && !this.isModalActive() && !this.isSpeaking) {
+        if (this.wakeWordEnabled && this.isListeningWakeWord && !this.isModalActive() && !this.isSpeaking && !this.isRecordingAudio && !this.isProcessingIntent) {
           if (this.wakeRestartTimer) clearTimeout(this.wakeRestartTimer);
+          const restartEpoch = this._interactionEpoch;
           this.wakeRestartTimer = setTimeout(() => {
-            if (this.wakeWordEnabled && this.isListeningWakeWord && !this.isModalActive() && !this.isSpeaking) {
+            this.wakeRestartTimer = null;
+            if (restartEpoch === this._interactionEpoch && this.wakeWordEnabled && this.isListeningWakeWord && !this.isModalActive() && !this.isSpeaking && !this.isRecordingAudio && !this.isProcessingIntent) {
               this.startWakeWordListening();
             }
           }, 200);
+          if (this.wakeRestartTimer && typeof this.wakeRestartTimer.unref === 'function') {
+            this.wakeRestartTimer.unref();
+          }
         } else if (this.currentState === 'listening' || this.currentState === 'listening-wake') {
-          if (!this.isListeningCommand) {
-            this.setRobotState('idle', 'Ready');
+          if (!this.isListeningCommand && !this.isRecordingAudio && !this._isPreparingAudioCapture && !this.isProcessingIntent) {
+            this.setRobotState('idle', this._getUiLabel('ready', uiLang));
           }
         }
       }
@@ -2098,14 +2279,16 @@
 
     _onSpeakingChange(speaking) {
       this.isSpeaking = speaking;
+      const uiLang = this.savedAppLanguage || this.currentLanguage || 'en';
       if (!speaking && this.currentState === 'speaking') {
-        if (!this.isListeningCommand) {
-          this.setRobotState('idle', 'Ready');
+        if (!this.isListeningCommand && !this.isRecordingAudio && !this._isPreparingAudioCapture && !this.isProcessingIntent && !this._wakeCommandDelayTimer) {
+          this.setRobotState('idle', this._getUiLabel('ready', uiLang));
         }
       }
     }
 
     _onError(errMsg, options = {}) {
+      const errorEpoch = this._interactionEpoch;
       this._isStartingListening = false;
       this.isListeningCommand = false;
       this.isRecordingAudio = false;
@@ -2159,11 +2342,12 @@
 
       let ttsFinished = false;
       const scheduleStandby = (delayMs = 400) => {
+        if (errorEpoch !== this._interactionEpoch) return;
         ttsFinished = true;
         if (this._errorRecoveryTimer) clearTimeout(this._errorRecoveryTimer);
         this._errorRecoveryTimer = setTimeout(() => {
           this._errorRecoveryTimer = null;
-          if (this.currentState === 'error') {
+          if (errorEpoch === this._interactionEpoch && this.currentState === 'error') {
             this._returnToStandby();
           }
         }, delayMs);
@@ -2177,7 +2361,7 @@
         if (!ttsFinished) {
           this._errorRecoveryTimer = setTimeout(() => {
             this._errorRecoveryTimer = null;
-            if (this.currentState === 'error') {
+            if (errorEpoch === this._interactionEpoch && this.currentState === 'error') {
               this._returnToStandby();
             }
           }, 6000);

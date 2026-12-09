@@ -1,21 +1,21 @@
 /* ------------------------------------------------------------------
    ARGUS.AI — VOICE-GUIDED PROFILE ONBOARDING STYLES
-   Design System: Dark navy/black (#0A0A0A / #0D1319), Teal/Cyan (#5EEAD4 / #00F2FE),
-   Coral (#FF6B5C), Space Grotesk + Inter + IBM Plex Mono
+   Design System: Obsidian Black (#050001 / #1c0306), Signature Crimson (#ff2a2f / #ff7a70),
+   Pearl Ivory (#f6e4e0 / #ffd9d3), Cormorant Garamond + Jost + Inter + IBM Plex Mono
    ------------------------------------------------------------------ */
 
 :root {
-  --profile-bg-overlay: rgba(8, 12, 18, 0.88);
-  --profile-card-bg: #0e1520;
-  --profile-card-border: rgba(94, 234, 212, 0.2);
-  --profile-teal: #5EEAD4;
-  --profile-cyan: #00F2FE;
-  --profile-coral: #FF6B5C;
+  --profile-bg-overlay: rgba(5, 0, 1, 0.90);
+  --profile-card-bg: #110306;
+  --profile-card-border: rgba(255, 42, 47, 0.28);
+  --profile-teal: #ff9a8a;
+  --profile-cyan: #ff2a2f;
+  --profile-coral: #ff7a70;
   --profile-amber: #FBBF24;
-  --profile-text-primary: #F8FAFC;
-  --profile-text-muted: #94A3B8;
-  --profile-surface: rgba(255, 255, 255, 0.04);
-  --profile-surface-hover: rgba(255, 255, 255, 0.08);
+  --profile-text-primary: #f6e4e0;
+  --profile-text-muted: #b49290;
+  --profile-surface: rgba(255, 154, 138, 0.05);
+  --profile-surface-hover: rgba(255, 42, 47, 0.14);
 }
 
 /* Modal Overlay */
@@ -45,7 +45,7 @@
   max-width: 620px;
   width: 100%;
   padding: 32px;
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.85), 0 0 50px rgba(0, 242, 254, 0.12);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.9), 0 0 56px rgba(255, 42, 47, 0.16);
   color: var(--profile-text-primary);
   font-family: var(--font-body, 'Inter', -apple-system, sans-serif);
   position: relative;
@@ -82,9 +82,9 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--profile-cyan);
-  background: rgba(0, 242, 254, 0.1);
-  border: 1px solid rgba(0, 242, 254, 0.25);
+  color: #ffd9d3;
+  background: rgba(255, 42, 47, 0.14);
+  border: 1px solid rgba(255, 42, 47, 0.36);
   padding: 5px 12px;
   border-radius: 20px;
 }
@@ -144,10 +144,10 @@
 .profile-progress-fill {
   height: 100%;
   width: 20%;
-  background: linear-gradient(90deg, var(--profile-teal), var(--profile-cyan));
+  background: linear-gradient(90deg, #ff9a8a, #ff2a2f);
   border-radius: 6px;
   transition: width 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: 0 0 10px rgba(94, 234, 212, 0.5);
+  box-shadow: 0 0 10px rgba(255, 42, 47, 0.55);
 }
 
 /* ------------------------------------------------------------------
@@ -169,7 +169,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  filter: drop-shadow(0 15px 25px rgba(0, 242, 254, 0.25));
+  filter: drop-shadow(0 15px 25px rgba(255, 42, 47, 0.32));
 }
 
 .robot-svg-graphic {
@@ -210,8 +210,8 @@
 }
 
 .robot-speaking .robot-eye {
-  fill: #00F2FE;
-  filter: drop-shadow(0 0 8px #00F2FE);
+  fill: #ff2a2f;
+  filter: drop-shadow(0 0 8px #ff2a2f);
 }
 
 .robot-speaking .robot-mouth-wave {
@@ -225,8 +225,8 @@
 }
 
 @keyframes mouthWavePulse {
-  from { stroke-width: 2.5; stroke: #5EEAD4; }
-  to { stroke-width: 4.5; stroke: #00F2FE; }
+  from { stroke-width: 2.5; stroke: #ff9a8a; }
+  to { stroke-width: 4.5; stroke: #ff2a2f; }
 }
 
 /* Listening State */
@@ -261,7 +261,7 @@
 .robot-shadow {
   width: 80px;
   height: 10px;
-  background: radial-gradient(ellipse at center, rgba(0, 242, 254, 0.35) 0%, rgba(0, 0, 0, 0) 70%);
+  background: radial-gradient(ellipse at center, rgba(255, 42, 47, 0.38) 0%, rgba(0, 0, 0, 0) 70%);
   border-radius: 50%;
   margin-top: -6px;
   animation: robotShadowPulse 3.6s ease-in-out infinite;
@@ -296,16 +296,16 @@
 }
 
 .robot-status-pill.status-speaking {
-  background: rgba(94, 234, 212, 0.15);
-  border-color: rgba(94, 234, 212, 0.4);
+  background: rgba(255, 154, 138, 0.16);
+  border-color: rgba(255, 154, 138, 0.45);
   color: var(--profile-teal);
 }
 
 .robot-status-pill.status-listening {
-  background: rgba(0, 242, 254, 0.18);
-  border-color: rgba(0, 242, 254, 0.5);
-  color: var(--profile-cyan);
-  box-shadow: 0 0 14px rgba(0, 242, 254, 0.3);
+  background: rgba(255, 42, 47, 0.2);
+  border-color: rgba(255, 42, 47, 0.55);
+  color: #ffd9d3;
+  box-shadow: 0 0 14px rgba(255, 42, 47, 0.35);
 }
 
 .robot-status-pill.status-confirming {
@@ -366,12 +366,12 @@
   font-family: var(--font-body, sans-serif);
   font-size: 16px;
   font-weight: 700;
-  color: #0A0A0A;
-  background: linear-gradient(135deg, #5EEAD4 0%, #00F2FE 100%);
-  border: none;
+  color: #f6e4e0;
+  background: linear-gradient(135deg, #ff2a2f 0%, #7a0a10 100%);
+  border: 1px solid rgba(255, 217, 211, 0.28);
   border-radius: 14px;
   cursor: pointer;
-  box-shadow: 0 4px 20px rgba(94, 234, 212, 0.35);
+  box-shadow: 0 4px 22px rgba(255, 42, 47, 0.38);
   transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
   min-height: 52px;
 }
@@ -379,8 +379,8 @@
 .btn-profile-primary:hover,
 .btn-profile-primary:focus-visible {
   transform: translateY(-2px);
-  box-shadow: 0 6px 28px rgba(94, 234, 212, 0.55);
-  outline: 2px solid var(--profile-cyan);
+  box-shadow: 0 6px 30px rgba(255, 42, 47, 0.58);
+  outline: 2px solid #ffd9d3;
   outline-offset: 3px;
 }
 
@@ -439,9 +439,9 @@
 
 /* Voice Preview Button */
 .btn-profile-preview-voice {
-  background: rgba(0, 242, 254, 0.08);
-  border: 1px solid rgba(0, 242, 254, 0.25);
-  color: var(--profile-cyan);
+  background: rgba(255, 42, 47, 0.12);
+  border: 1px solid rgba(255, 42, 47, 0.32);
+  color: #ffd9d3;
   font-family: var(--font-body, sans-serif);
   font-size: 13px;
   font-weight: 600;
@@ -457,7 +457,7 @@
 
 .btn-profile-preview-voice:hover,
 .btn-profile-preview-voice:focus-visible {
-  background: rgba(0, 242, 254, 0.18);
+  background: rgba(255, 42, 47, 0.24);
   border-color: var(--profile-teal);
   color: #fff;
   outline: 2px solid var(--profile-teal);
@@ -694,9 +694,9 @@
 }
 
 .manual-input:focus {
-  border-color: var(--profile-teal);
-  box-shadow: 0 0 12px rgba(94, 234, 212, 0.25);
-  outline: 2px solid var(--profile-teal);
+  border-color: var(--profile-cyan);
+  box-shadow: 0 0 12px rgba(255, 42, 47, 0.3);
+  outline: 2px solid var(--profile-cyan);
   outline-offset: 1px;
 }
 
@@ -781,33 +781,33 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  background: rgba(0, 242, 254, 0.06);
-  border: 1px solid rgba(0, 242, 254, 0.2);
+  background: rgba(255, 42, 47, 0.07);
+  border: 1px solid rgba(255, 42, 47, 0.24);
   border-radius: 12px;
   padding: 12px 14px;
   margin-bottom: 20px;
   font-size: 0.8rem;
-  color: #94A3B8;
+  color: var(--profile-text-muted);
   line-height: 1.5;
 }
 
 .privacy-icon {
   font-size: 16px;
-  color: var(--profile-cyan);
+  color: var(--profile-coral);
 }
 
 /* ------------------------------------------------------------------
    TOP BAR BANNER & NAV PROFILE BUTTON
    ------------------------------------------------------------------ */
 .profile-incomplete-banner {
-  background: linear-gradient(90deg, rgba(251, 191, 36, 0.15), rgba(0, 242, 254, 0.15));
-  border-bottom: 1px solid rgba(251, 191, 36, 0.3);
+  background: linear-gradient(90deg, rgba(28, 3, 6, 0.92), rgba(107, 0, 8, 0.45));
+  border-bottom: 1px solid rgba(255, 42, 47, 0.35);
   padding: 10px 24px;
   font-size: 0.88rem;
   display: none;
   align-items: center;
   justify-content: space-between;
-  color: #FEF3C7;
+  color: #ffd9d3;
   z-index: 1000;
   position: relative;
 }

@@ -23,7 +23,11 @@
   const EMERGENCY_CONTACT_KEY = 'argus_emergency_contact';
   const CURRENT_PROFILE_VERSION = 1;
 
-  const SUPPORTED_LANGUAGES = {
+  const ArgusShared = (typeof window !== 'undefined' && window.ArgusShared) ||
+                      (typeof global !== 'undefined' && global.ArgusShared) ||
+                      (typeof require !== 'undefined' ? require('./argus-shared.js') : null);
+
+  const SUPPORTED_LANGUAGES = (ArgusShared && ArgusShared.LANGUAGES) || {
     en: { code: 'en', bcp47: 'en-IN', name: 'English', label: 'EN' },
     te: { code: 'te', bcp47: 'te-IN', name: 'తెలుగు (Telugu)', label: 'తెలుగు' },
     hi: { code: 'hi', bcp47: 'hi-IN', name: 'हिन्दी (Hindi)', label: 'हिन्दी' }
@@ -1079,25 +1083,35 @@
 
   class ArgusSpeechService {
     constructor(options = {}) {
-      const savedLang = (typeof window !== 'undefined' && window.localStorage)
-        ? window.localStorage.getItem('argus_language_preference')
-        : 'en';
-      const defaultBcp47 = (savedLang === 'te') ? 'te-IN' : (savedLang === 'hi') ? 'hi-IN' : 'en-IN';
-      this.lang = options.lang || defaultBcp47;
+      const normalizedOpts = (typeof options === 'string') ? { lang: options } : (options || {});
+      const savedLang = ArgusShared
+        ? ArgusShared.language.getSaved()
+        : ProfileStorage.getLanguagePreference();
+      const defaultBcp47 = ArgusShared
+        ? ArgusShared.language.getRecognitionLang(savedLang)
+        : ((savedLang === 'te') ? 'te-IN' : (savedLang === 'hi') ? 'hi-IN' : 'en-IN');
+
+      const requestedLang = normalizedOpts.lang;
+      this.lang = requestedLang
+        ? ((requestedLang === 'te' || requestedLang === 'te-IN') ? 'te-IN'
+          : (requestedLang === 'hi' || requestedLang === 'hi-IN') ? 'hi-IN'
+          : (requestedLang === 'en' ? 'en-IN' : requestedLang))
+        : defaultBcp47;
+
       // Calm, comfortable, natural pacing (0.95)
-      this.voiceRate = options.voiceRate || 0.95;
-      this.pitch = options.pitch || 1.0;
-      this.volume = options.volume || 1.0;
-      this.onListeningChange = options.onListeningChange || (() => {});
-      this.onSpeakingChange = options.onSpeakingChange || (() => {});
-      this.onError = options.onError || (() => {});
+      this.voiceRate = normalizedOpts.voiceRate || 0.95;
+      this.pitch = normalizedOpts.pitch || 1.0;
+      this.volume = normalizedOpts.volume || 1.0;
+      this.onListeningChange = normalizedOpts.onListeningChange || (() => {});
+      this.onSpeakingChange = normalizedOpts.onSpeakingChange || (() => {});
+      this.onError = normalizedOpts.onError || (() => {});
 
       this._listeners = new Set();
-      if (options.onListeningChange || options.onSpeakingChange || options.onError) {
+      if (normalizedOpts.onListeningChange || normalizedOpts.onSpeakingChange || normalizedOpts.onError) {
         this._listeners.add({
-          onListeningChange: options.onListeningChange,
-          onSpeakingChange: options.onSpeakingChange,
-          onError: options.onError
+          onListeningChange: normalizedOpts.onListeningChange,
+          onSpeakingChange: normalizedOpts.onSpeakingChange,
+          onError: normalizedOpts.onError
         });
       }
 
@@ -1106,7 +1120,7 @@
       this.isSpeaking = false;
       this.activeUtterance = null;
       this.silenceTimer = null;
-      this.silenceTimeoutMs = options.silenceTimeoutMs || 9000;
+      this.silenceTimeoutMs = normalizedOpts.silenceTimeoutMs || 9000;
       this.selectedVoice = null;
       this.onResultCallback = null;
       this._isStartingRecognition = false;
@@ -1116,26 +1130,32 @@
       this._ttsWatchdog = null;
       this._resumePulseTimer = null;
       this._pendingCancelTimer = null;
+      this._pendingListenRestartTimer = null;
+      this._retryInvalidStateTimer = null;
+      this._recognitionSessionId = 0;
+      this._speechSessionId = 0;
+      this._audioRecordSessionId = 0;
 
       this._initVoices();
       this._initRecognition();
     }
 
     static getSharedInstance(options = {}) {
+      const normalizedOpts = (typeof options === 'string') ? { lang: options } : (options || {});
       if (typeof window !== 'undefined') {
         if (!window._argusSharedSpeechService) {
-          window._argusSharedSpeechService = new ArgusSpeechService(options);
-        } else if (options) {
-          if (options.onListeningChange || options.onSpeakingChange || options.onError) {
-            window._argusSharedSpeechService.addListener(options);
+          window._argusSharedSpeechService = new ArgusSpeechService(normalizedOpts);
+        } else if (normalizedOpts) {
+          if (normalizedOpts.onListeningChange || normalizedOpts.onSpeakingChange || normalizedOpts.onError) {
+            window._argusSharedSpeechService.addListener(normalizedOpts);
           }
-          if (options.lang) {
-            window._argusSharedSpeechService.setLanguage(options.lang);
+          if (normalizedOpts.lang) {
+            window._argusSharedSpeechService.setLanguage(normalizedOpts.lang);
           }
         }
         return window._argusSharedSpeechService;
       }
-      return new ArgusSpeechService(options);
+      return new ArgusSpeechService(normalizedOpts);
     }
 
     addListener(listener) {
@@ -1348,6 +1368,13 @@
       this._lastSpokenText = cleanText;
       this._lastSpokenTime = now;
 
+      // Always invalidate any stale pending cancel dispatch before scheduling a new utterance
+      if (this._pendingCancelTimer) {
+        clearTimeout(this._pendingCancelTimer);
+        this._pendingCancelTimer = null;
+      }
+      const speechSessionId = ++this._speechSessionId;
+
       // Determine voice and language alignment
       const voice = this.getSelectedVoice();
       let utteranceLang = 'en-US';
@@ -1372,10 +1399,6 @@
           clearTimeout(this._ttsWatchdog);
           this._ttsWatchdog = null;
         }
-        if (this._pendingCancelTimer) {
-          clearTimeout(this._pendingCancelTimer);
-          this._pendingCancelTimer = null;
-        }
         this._stopChromeResumePulse();
 
         try {
@@ -1389,15 +1412,19 @@
         this._pendingCancelTimer = setTimeout(() => {
           this._isDeliberateCancel = false;
           this._pendingCancelTimer = null;
-          this._dispatchUtterance(cleanText, onEnd, voice, utteranceLang, UtteranceClass);
+          if (speechSessionId !== this._speechSessionId) return;
+          this._dispatchUtterance(cleanText, onEnd, voice, utteranceLang, UtteranceClass, speechSessionId);
         }, 65);
       } else {
         // No prior speech active; dispatch immediately WITHOUT calling cancel()
-        this._dispatchUtterance(cleanText, onEnd, voice, utteranceLang, UtteranceClass);
+        this._dispatchUtterance(cleanText, onEnd, voice, utteranceLang, UtteranceClass, speechSessionId);
       }
     }
 
-    _dispatchUtterance(cleanText, onEnd, voice, utteranceLang, UtteranceClass) {
+    _dispatchUtterance(cleanText, onEnd, voice, utteranceLang, UtteranceClass, speechSessionId = this._speechSessionId) {
+      if (speechSessionId !== this._speechSessionId) {
+        return;
+      }
       if (typeof window === 'undefined' || !window.speechSynthesis) {
         if (onEnd) onEnd();
         return;
@@ -1430,6 +1457,7 @@
 
       // Temporarily pause recognition during assistant speech to prevent audio feedback loop
       if (this.recognition && this.isListening) {
+        this._recognitionSessionId++;
         try { this.recognition.abort(); } catch (e) {}
         this.isListening = false;
         this._broadcastListening(false);
@@ -1463,6 +1491,9 @@
         }
         this._stopChromeResumePulse();
 
+        // Do not wipe state belonging to a newer active utterance
+        if (speechSessionId !== this._speechSessionId) return;
+
         this.isSpeaking = false;
         this.activeUtterance = null;
         if (typeof window !== 'undefined' && window._argusUtterance === utterance) {
@@ -1472,6 +1503,7 @@
 
         // Guard delay (150ms) so speaker acoustic resonance finishes before mic opens
         setTimeout(() => {
+          if (speechSessionId !== this._speechSessionId) return;
           if (onEnd && !wasCancelled) {
             try { onEnd(); } catch (e) { console.warn('[ArgusSpeech] onEnd callback error:', e); }
           }
@@ -1566,6 +1598,15 @@
         return;
       }
 
+      if (this._pendingListenRestartTimer) {
+        clearTimeout(this._pendingListenRestartTimer);
+        this._pendingListenRestartTimer = null;
+      }
+      if (this._retryInvalidStateTimer) {
+        clearTimeout(this._retryInvalidStateTimer);
+        this._retryInvalidStateTimer = null;
+      }
+
       this.onResultCallback = onResultCallback;
       const isWakeWord = Boolean(options && options.isWakeWord);
       this.isWakeWordMode = isWakeWord;
@@ -1575,17 +1616,20 @@
         if (this._currentModeIsWake === isWakeWord && !options.forceRestart) {
           return; // Already in requested mode
         }
-        // Force immediate abort to clear state
+        const switchSessionId = ++this._recognitionSessionId;
         try { this.recognition.abort(); } catch (e) {}
         this.isListening = false;
         this._isStartingRecognition = false;
         this._broadcastListening(false);
-        setTimeout(() => {
+        this._pendingListenRestartTimer = setTimeout(() => {
+          this._pendingListenRestartTimer = null;
+          if (switchSessionId !== this._recognitionSessionId) return;
           this.startListening(onResultCallback, options);
         }, 80);
         return;
       }
 
+      const recSessionId = ++this._recognitionSessionId;
       this._currentModeIsWake = isWakeWord;
       this._isStartingRecognition = true;
       if (!isWakeWord) {
@@ -1601,12 +1645,14 @@
       } catch (e) {}
 
       this.recognition.onstart = () => {
+        if (recSessionId !== this._recognitionSessionId) return;
         this._isStartingRecognition = false;
         this.isListening = true;
         this._broadcastListening(true);
       };
 
       this.recognition.onresult = (event) => {
+        if (recSessionId !== this._recognitionSessionId) return;
         if (!isWakeWord) {
           this._clearSilenceTimer();
         }
@@ -1650,12 +1696,14 @@
       };
 
       this.recognition.onnomatch = () => {
+        if (recSessionId !== this._recognitionSessionId) return;
         if (!isWakeWord) {
           this._broadcastError('Could not recognize that clearly. Please tap to try again.');
         }
       };
 
       this.recognition.onerror = (event) => {
+        if (recSessionId !== this._recognitionSessionId) return;
         if (!isWakeWord) {
           this._clearSilenceTimer();
         }
@@ -1682,6 +1730,7 @@
       };
 
       this.recognition.onend = () => {
+        if (recSessionId !== this._recognitionSessionId) return;
         if (!isWakeWord) {
           this._clearSilenceTimer();
         }
@@ -1694,9 +1743,11 @@
         this.recognition.start();
       } catch (err) {
         this._isStartingRecognition = false;
-        if (err.name === 'InvalidStateError') {
+        if (err && err.name === 'InvalidStateError') {
           try { this.recognition.abort(); } catch (e) {}
-          setTimeout(() => {
+          this._retryInvalidStateTimer = setTimeout(() => {
+            this._retryInvalidStateTimer = null;
+            if (recSessionId !== this._recognitionSessionId) return;
             try { this.recognition.start(); } catch (e2) {}
           }, 80);
         } else {
@@ -1708,7 +1759,16 @@
     }
 
     stopListening() {
+      this._recognitionSessionId++;
       this._clearSilenceTimer();
+      if (this._pendingListenRestartTimer) {
+        clearTimeout(this._pendingListenRestartTimer);
+        this._pendingListenRestartTimer = null;
+      }
+      if (this._retryInvalidStateTimer) {
+        clearTimeout(this._retryInvalidStateTimer);
+        this._retryInvalidStateTimer = null;
+      }
       if (typeof this._activeAudioCancel === 'function') {
         this._activeAudioCancel();
       }
@@ -1733,7 +1793,7 @@
     }
 
     _getSupportedAudioMimeTypes() {
-      return [
+      return (ArgusShared && ArgusShared.SUPPORTED_AUDIO_BASE_MIMES) || [
         'audio/webm',
         'audio/ogg',
         'audio/mp4',
@@ -1749,7 +1809,7 @@
     _selectRecorderMimeType() {
       if (typeof window === 'undefined' || typeof window.MediaRecorder !== 'function') return '';
       if (typeof window.MediaRecorder.isTypeSupported !== 'function') return '';
-      const candidates = [
+      const candidates = (ArgusShared && ArgusShared.AUDIO_MIME_CANDIDATES) || [
         'audio/webm;codecs=opus',
         'audio/webm',
         'audio/mp4;codecs=mp4a.40.2',
@@ -1769,10 +1829,140 @@
     }
 
     /**
+     * Attaches an adaptive Web Audio RMS silence detector (VAD) when AudioContext is
+     * actively running. Gracefully becomes a no-op if AudioContext is unavailable or
+     * suspended so Safari/quirky drivers fall back cleanly to maxDurationMs / tap-to-stop.
+     */
+    _createSilenceMonitor(stream, options, onAutoStop) {
+      if (options.enableVad === false || typeof window === 'undefined') {
+        return { stop: () => {} };
+      }
+      const AudioCtxCtor = window.AudioContext || window.webkitAudioContext;
+      if (typeof AudioCtxCtor !== 'function') {
+        return { stop: () => {} };
+      }
+
+      let audioCtx = null;
+      let sourceNode = null;
+      let analyserNode = null;
+      let pollTimer = null;
+
+      try {
+        audioCtx = window._argusAudioCtx && window._argusAudioCtx.state !== 'closed'
+          ? window._argusAudioCtx
+          : new AudioCtxCtor();
+        window._argusAudioCtx = audioCtx;
+        if (audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
+          audioCtx.resume().catch(() => {});
+        }
+        if (typeof audioCtx.createMediaStreamSource !== 'function' || typeof audioCtx.createAnalyser !== 'function') {
+          return { stop: () => {} };
+        }
+        sourceNode = audioCtx.createMediaStreamSource(stream);
+        analyserNode = audioCtx.createAnalyser();
+        analyserNode.fftSize = 1024;
+        sourceNode.connect(analyserNode);
+
+        const bufLen = analyserNode.fftSize || 1024;
+        const floatBuf = typeof Float32Array === 'function' ? new Float32Array(bufLen) : null;
+        if (!floatBuf || typeof analyserNode.getFloatTimeDomainData !== 'function') {
+          try { sourceNode.disconnect(); } catch (e) {}
+          return { stop: () => {} };
+        }
+
+        const startedAt = Date.now();
+        const warmupMs = Math.min(Math.max(Number(options.vadWarmupMs) || 1000, 200), 3000);
+        const silenceStopMs = Math.min(Math.max(Number(options.silenceStopMs) || 1400, 400), 4000);
+        const noSpeechTimeoutMs = Math.min(Math.max(Number(options.noSpeechTimeoutMs) || 4500, 1500), 9000);
+        const baseMinRms = Math.min(Math.max(Number(options.vadMinRms) || 0.015, 0.002), 0.1);
+
+        let noiseSamples = 0;
+        let noiseSum = 0;
+        let speechDetected = false;
+        let lastVoiceAt = startedAt;
+        let maxSeenRms = 0;
+        let stopped = false;
+
+        pollTimer = setInterval(() => {
+          if (stopped) return;
+          if (!audioCtx || audioCtx.state !== 'running') return;
+
+          try {
+            analyserNode.getFloatTimeDomainData(floatBuf);
+          } catch (e) {
+            return;
+          }
+
+          let sqSum = 0;
+          for (let i = 0; i < floatBuf.length; i++) {
+            const s = floatBuf[i];
+            sqSum += s * s;
+          }
+          const rms = Math.sqrt(sqSum / floatBuf.length);
+          if (rms > maxSeenRms) maxSeenRms = rms;
+
+          const now = Date.now();
+          const elapsed = now - startedAt;
+
+          if (elapsed < warmupMs) {
+            noiseSamples++;
+            noiseSum += rms;
+            return;
+          }
+
+          // Guard: if hardware/mock only ever emits exact zeros, do not falsely trigger silence stop
+          if (maxSeenRms <= 0.0005) return;
+
+          const avgNoise = noiseSamples > 0 ? (noiseSum / noiseSamples) : 0.004;
+          const threshold = Math.min(0.06, Math.max(baseMinRms, avgNoise * 2.2));
+
+          if (rms >= threshold) {
+            speechDetected = true;
+            lastVoiceAt = now;
+          } else if (speechDetected && (now - lastVoiceAt) >= silenceStopMs) {
+            stopped = true;
+            clearInterval(pollTimer);
+            pollTimer = null;
+            onAutoStop('vad-silence');
+          } else if (!speechDetected && elapsed >= noSpeechTimeoutMs) {
+            stopped = true;
+            clearInterval(pollTimer);
+            pollTimer = null;
+            onAutoStop('vad-no-speech');
+          }
+        }, 100);
+
+        return {
+          stop: () => {
+            stopped = true;
+            if (pollTimer) {
+              clearInterval(pollTimer);
+              pollTimer = null;
+            }
+            if (sourceNode && typeof sourceNode.disconnect === 'function') {
+              try { sourceNode.disconnect(); } catch (e) {}
+            }
+            if (analyserNode && typeof analyserNode.disconnect === 'function') {
+              try { analyserNode.disconnect(); } catch (e) {}
+            }
+            sourceNode = null;
+            analyserNode = null;
+          }
+        };
+      } catch (e) {
+        if (pollTimer) clearInterval(pollTimer);
+        if (sourceNode && typeof sourceNode.disconnect === 'function') {
+          try { sourceNode.disconnect(); } catch (err) {}
+        }
+        return { stop: () => {} };
+      }
+    }
+
+    /**
      * Records a short voice command using MediaRecorder so Gemini can detect
      * English, Telugu, or Hindi audio directly without browser language lock-in.
-     * Detects actual container/codec MIME without mislabeling bytes, enforces an onstop
-     * safety timeout, and always stops all microphone tracks on exit.
+     * Supports optional RMS VAD silence early-stopping, detects actual MIME without
+     * mislabeling bytes, enforces an onstop safety timeout, and always stops all tracks.
      */
     async recordAudioCommand(options = {}) {
       if (!this.supportsAudioRecording()) {
@@ -1782,13 +1972,23 @@
         return { ok: false, reason: 'busy', error: 'Assistant is speaking.' };
       }
 
-      const maxDurationMs = Math.min(Math.max(Number(options.maxDurationMs) || 6000, 1500), 10000);
+      // Suspend active Web Speech Recognition first so mic hardware does not contend
+      if (this.recognition && (this.isListening || this._isStartingRecognition)) {
+        this._recognitionSessionId++;
+        try { this.recognition.abort(); } catch (e) {}
+        this.isListening = false;
+        this._isStartingRecognition = false;
+      }
+
+      const recSessionId = ++this._audioRecordSessionId;
+      const maxDurationMs = Math.min(Math.max(Number(options.maxDurationMs) || 8500, 1500), 12000);
       const onstopTimeoutMs = Math.min(Math.max(Number(options.onstopTimeoutMs) || 1500, 50), 5000);
       const supportedBaseMimes = new Set(this._getSupportedAudioMimeTypes());
       let stream = null;
       let recorder = null;
       let stopTimer = null;
       let onstopTimer = null;
+      let vadMonitor = { stop: () => {} };
 
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
@@ -1801,6 +2001,13 @@
             ? 'Microphone permission was denied. Please allow microphone access in your browser settings.'
             : 'Unable to access microphone for audio recording.'
         };
+      }
+
+      if (recSessionId !== this._audioRecordSessionId) {
+        if (stream && typeof stream.getTracks === 'function') {
+          stream.getTracks().forEach((t) => { try { t.stop(); } catch (e) {} });
+        }
+        return { ok: false, reason: 'cancelled', error: 'Audio capture superseded.' };
       }
 
       const chosenMime = this._selectRecorderMimeType();
@@ -1818,9 +2025,12 @@
             clearTimeout(onstopTimer);
             onstopTimer = null;
           }
-          this._activeAudioRecorder = null;
-          this._activeAudioStopper = null;
-          this._activeAudioCancel = null;
+          vadMonitor.stop();
+          if (recSessionId === this._audioRecordSessionId) {
+            this._activeAudioRecorder = null;
+            this._activeAudioStopper = null;
+            this._activeAudioCancel = null;
+          }
           if (stream && typeof stream.getTracks === 'function') {
             stream.getTracks().forEach((t) => {
               try { t.stop(); } catch (e) {}
@@ -1852,6 +2062,7 @@
             clearTimeout(stopTimer);
             stopTimer = null;
           }
+          vadMonitor.stop();
           try {
             if (recorder && recorder.state !== 'inactive') {
               if (!onstopTimer) {
@@ -1871,6 +2082,7 @@
         this._activeAudioRecorder = recorder;
         this._activeAudioStopper = requestStop;
         this._activeAudioCancel = () => {
+          this._audioRecordSessionId++;
           try {
             if (recorder && recorder.state !== 'inactive') {
               recorder.stop();
@@ -1957,6 +2169,7 @@
         this._broadcastListening(true);
         try {
           recorder.start();
+          vadMonitor = this._createSilenceMonitor(stream, options, () => requestStop());
           stopTimer = setTimeout(requestStop, maxDurationMs);
         } catch (startErr) {
           finishWithError('audio-capture', 'Unable to start audio capture.');
@@ -1973,7 +2186,18 @@
     }
 
     cancel() {
+      this._speechSessionId++;
+      this._recognitionSessionId++;
+      this._audioRecordSessionId++;
       this._isDeliberateCancel = true;
+      if (this._pendingListenRestartTimer) {
+        clearTimeout(this._pendingListenRestartTimer);
+        this._pendingListenRestartTimer = null;
+      }
+      if (this._retryInvalidStateTimer) {
+        clearTimeout(this._retryInvalidStateTimer);
+        this._retryInvalidStateTimer = null;
+      }
       if (typeof this._activeAudioCancel === 'function') {
         this._activeAudioCancel();
       }
@@ -1991,6 +2215,7 @@
         try { this.recognition.abort(); } catch (e) {}
       }
       this.isListening = false;
+      this._isStartingRecognition = false;
       this._broadcastListening(false);
 
       if (typeof window !== 'undefined' && window.speechSynthesis) {

@@ -33,6 +33,53 @@
     let autoScanTriggered = false;
 
     const ALLOWED_MODES = new Set(['scene', 'medicine', 'document', 'navigation']);
+    const vaShared = (typeof window !== 'undefined' && window.ArgusShared) ? window.ArgusShared : null;
+
+    function getSavedLang() {
+        try {
+            const raw = localStorage.getItem('argus_language_preference');
+            if (raw === 'te' || raw === 'hi' || raw === 'en') return raw;
+        } catch (e) {}
+        return vaShared && vaShared.language ? vaShared.language.getSaved() : 'en';
+    }
+
+    function vaT(key, fallback, vars = {}) {
+        const lang = getSavedLang();
+        if (vaShared && vaShared.i18n) {
+            const val = vaShared.i18n.t(key, lang, vars);
+            if (val) return val;
+        }
+        return String(fallback || '').replace(/\{([a-zA-Z0-9_]+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : ''));
+    }
+
+    function applyVisionAidLocalization() {
+        const hubLink = document.getElementById('hub-link');
+        if (hubLink) hubLink.textContent = vaT('va_back', '← ARGUS HUB');
+        if (btnSourceCamera) {
+            const span = btnSourceCamera.querySelector && btnSourceCamera.querySelector('span');
+            if (span) span.textContent = vaT('va_btn_camera', '📷 Live Camera');
+        }
+        if (btnSourceUpload) {
+            const span = btnSourceUpload.querySelector && btnSourceUpload.querySelector('span');
+            if (span) span.textContent = vaT('va_btn_upload', '📁 Upload Image');
+        }
+        if (scanBtn && !isAnalyzing) {
+            scanBtn.textContent = vaT('va_scan_btn', '⚡ SCAN FOR AI ANALYSIS');
+        }
+        if (speakBtn) {
+            speakBtn.textContent = vaT('va_replay', '🔊 Replay Speech');
+        }
+        if (modeBtns && typeof modeBtns.forEach === 'function') {
+            modeBtns.forEach((btn) => {
+                const label = btn.querySelector && btn.querySelector('.label');
+                if (label && btn.dataset && btn.dataset.mode) {
+                    const key = `va_mode_${btn.dataset.mode}`;
+                    const localized = vaT(key, label.textContent);
+                    if (localized) label.textContent = localized;
+                }
+            });
+        }
+    }
 
     function applyUrlTaskParams() {
         if (typeof window === 'undefined' || !window.location) return { autoScan: false };
@@ -64,19 +111,13 @@
         isAnalyzing = true;
         if (scanBtn) {
             scanBtn.disabled = true;
-            scanBtn.innerHTML = '<span>⚙️ ANALYZING SCENE...</span>';
+            scanBtn.textContent = vaT('va_analyzing_btn', '⚙️ ANALYZING SCENE...');
         }
         if (scanner) scanner.style.display = 'block';
         if (resultText) {
-            resultText.innerText = 'VisionAid AI is analyzing the image with NVIDIA NIM... Please hold.';
+            resultText.innerText = vaT('va_analyzing_panel', 'VisionAid AI is analyzing the image with NVIDIA NIM... Please hold.');
         }
-        const savedLang = localStorage.getItem('argus_language_preference') || 'en';
-        const waitMsg =
-            savedLang === 'te'
-                ? 'చిత్రాన్ని విశ్లేషిస్తున్నాను. దయచేసి వేచి ఉండండి.'
-                : savedLang === 'hi'
-                  ? 'चित्र का विश्लेषण किया जा रहा है। कृपया प्रतीक्षा करें।'
-                  : 'Analyzing image. Please wait.';
+        const waitMsg = vaT('va_analyzing_wait', 'Analyzing image. Please wait.');
         speak(waitMsg);
 
         const imageBase64 = getValidatedImageBase64();
@@ -90,16 +131,16 @@
             return true;
         } catch (err) {
             console.error('Analysis exception:', err);
-            const msg = `Unable to complete analysis: ${err.message}. Please check connection and try again.`;
+            const msg = vaT('va_err_prefix', `Unable to complete analysis: ${err.message}. Please check connection and try again.`, { err: err.message });
             if (resultText) resultText.innerText = msg;
             speak(msg);
-            if (confidenceInfo) confidenceInfo.innerText = 'Analysis failed';
+            if (confidenceInfo) confidenceInfo.innerText = vaT('va_failed_info', 'Analysis failed');
             return false;
         } finally {
             isAnalyzing = false;
             if (scanBtn) {
                 scanBtn.disabled = false;
-                scanBtn.innerHTML = '<span>⚡ SCAN FOR AI ANALYSIS</span>';
+                scanBtn.textContent = vaT('va_scan_btn', '⚡ SCAN FOR AI ANALYSIS');
             }
             if (scanner) scanner.style.display = 'none';
         }
@@ -107,12 +148,12 @@
 
     async function initCamera(shouldAutoScan = false) {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-            if (cameraStatus) cameraStatus.innerText = 'Camera Permission Required';
+            if (cameraStatus) cameraStatus.innerText = vaT('va_cam_perm_req', 'Camera Permission Required');
             if (resultText) {
-                resultText.innerText = "Camera access unavailable in this browser. You can still use 'Upload Image' above to analyze photos.";
+                resultText.innerText = vaT('va_cam_unavailable', "Camera access unavailable in this browser. You can still use 'Upload Image' above to analyze photos.");
             }
             if (shouldAutoScan) {
-                speak('Camera access is unavailable. Please upload an image to analyze.');
+                speak(vaT('va_cam_unavailable', 'Camera access is unavailable. Please upload an image to analyze.'));
             }
             return false;
         }
@@ -129,7 +170,7 @@
             video.srcObject = stream;
             video.style.display = 'block';
             imagePreview.style.display = 'none';
-            cameraStatus.innerText = 'Camera Feed Active';
+            cameraStatus.innerText = vaT('va_cam_active', 'Camera Feed Active');
         } catch (err) {
             try {
                 const fallbackStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
@@ -137,16 +178,10 @@
                 video.srcObject = fallbackStream;
                 video.style.display = 'block';
                 imagePreview.style.display = 'none';
-                cameraStatus.innerText = 'Webcam Active';
+                cameraStatus.innerText = vaT('va_cam_webcam', 'Webcam Active');
             } catch (e) {
-                cameraStatus.innerText = 'Camera Permission Required';
-                const savedLang = localStorage.getItem('argus_language_preference') || 'en';
-                const deniedMsg =
-                    savedLang === 'te'
-                        ? 'కెమెరా అనుమతి నిరాకరించబడింది. దయచేసి కెమెరాకు అనుమతి ఇవ్వండి లేదా ఫోటోను అప్‌లోడ్ చేయండి.'
-                        : savedLang === 'hi'
-                          ? 'कैमरा अनुमति अस्वीकार कर दी गई है। कृपया कैमरा अनुमति दें या विश्लेषण के लिए फ़ोटो अपलोड करें।'
-                          : "Camera permission not granted. You can still use 'Upload Image' above to analyze photos.";
+                cameraStatus.innerText = vaT('va_cam_perm_req', 'Camera Permission Required');
+                const deniedMsg = vaT('va_cam_denied', "Camera permission not granted. You can still use 'Upload Image' above to analyze photos.");
                 resultText.innerText = deniedMsg;
                 if (shouldAutoScan) {
                     speak(deniedMsg);
@@ -228,8 +263,8 @@
                 btnSourceUpload.classList.add('active');
                 btnSourceCamera.classList.remove('active');
                 cameraStatus.innerText = `Uploaded: ${file.name.substring(0, 20)}`;
-                confidenceInfo.innerText = 'Image loaded. Ready for AI Analysis.';
-                speak('Image loaded successfully. Ready for scan.');
+                confidenceInfo.innerText = vaT('va_img_ready_info', 'Image loaded. Ready for AI Analysis.');
+                speak(vaT('va_img_loaded', 'Image loaded successfully. Ready for scan.'));
             };
             reader.readAsDataURL(file);
         });
@@ -240,7 +275,8 @@
             modeBtns.forEach((b) => b.classList.remove('active'));
             btn.classList.add('active');
             currentMode = btn.dataset.mode;
-            speak(`Switched to ${currentMode} mode`);
+            const localizedMode = vaT(`va_mode_${currentMode}`, currentMode);
+            speak(vaT('va_mode_switched', `Switched to ${localizedMode} mode`, { mode: localizedMode }));
             confidenceInfo.innerText = `Mode: ${currentMode.toUpperCase()}`;
         });
     });
@@ -254,11 +290,23 @@
 
     function speak(text) {
         if (typeof window === 'undefined' || !window.speechSynthesis || !voiceToggle || !voiceToggle.checked) return;
+
+        if (vaShared && vaShared.speech && typeof vaShared.speech.speak === 'function') {
+            vaShared.speech.speak(text, {
+                lang: getSavedLang(),
+                rate: 1.0,
+                pitch: 1.0,
+                priority: true,
+                utteranceGlobalKey: '_visExpUtterance'
+            });
+            return;
+        }
+
         const cleanText = String(text || '').replace(/[*#_~`]/g, '');
 
         const doSpeak = () => {
             const utterance = new SpeechSynthesisUtterance(cleanText);
-            const savedLang = localStorage.getItem('argus_language_preference') || 'en';
+            const savedLang = getSavedLang();
             const bcp47 = savedLang === 'te' ? 'te-IN' : savedLang === 'hi' ? 'hi-IN' : 'en-IN';
             utterance.lang = bcp47;
             const voices = window.speechSynthesis.getVoices() || [];
@@ -326,17 +374,21 @@
         }
 
         if (!cocoModel) {
-            return 'AI Vision service is temporarily unreachable, and on-device neural detector could not be loaded. Please verify internet connection.';
+            return vaT('va_local_offline', 'AI Vision service is temporarily unreachable, and on-device neural detector could not be loaded. Please verify internet connection.');
         }
 
         try {
             const predictions = await cocoModel.detect(canvas);
             if (!predictions || predictions.length === 0) {
-                return '[Local Fallback] No prominent foreground objects detected in this view.';
+                return vaT('va_local_none', '[Local Fallback] No prominent foreground objects detected in this view.');
             }
 
-            const labels = predictions.map((p) => `${p.class} (${Math.round(p.score * 100)}%)`).join(', ');
-            return `[Local Neural Fallback] Detected objects: ${labels}. Connect to internet for detailed multimodal descriptions.`;
+            const lang = getSavedLang();
+            const labels = predictions.map((p) => {
+                const objName = (vaShared && vaShared.i18n) ? vaShared.i18n.translateObjectLabel(p.class, lang) : p.class;
+                return `${objName} (${Math.round(p.score * 100)}%)`;
+            }).join(', ');
+            return vaT('va_local_found', `[Local Neural Fallback] Detected objects: ${labels}. Connect to internet for detailed multimodal descriptions.`, { labels });
         } catch (err) {
             return `[Local Fallback Error] ${err.message}`;
         }
@@ -412,6 +464,10 @@
     }
 
     window.addEventListener('load', () => {
+        applyVisionAidLocalization();
+        if (vaShared && vaShared.language) {
+            vaShared.language.subscribe(() => applyVisionAidLocalization());
+        }
         const { autoScan } = applyUrlTaskParams();
         initCamera(autoScan);
     });

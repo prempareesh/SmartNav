@@ -55,10 +55,9 @@
       // Inject Modal Markup and Banner if not already in DOM
       this._injectDOM();
 
-      // Initialize Speech Service with calm, natural pacing (shared singleton)
+      // Initialize Speech Service preserving user's saved language preference (shared singleton)
       this.speechService = (typeof ArgusSpeechService.getSharedInstance === 'function')
         ? ArgusSpeechService.getSharedInstance({
-            lang: 'en-US',
             voiceRate: 0.95,
             pitch: 1.0,
             volume: 1.0,
@@ -67,7 +66,6 @@
             onError: (errMsg) => this._onSpeechError(errMsg)
           })
         : new ArgusSpeechService({
-            lang: 'en-US',
             voiceRate: 0.95,
             pitch: 1.0,
             volume: 1.0,
@@ -195,23 +193,23 @@
             <div class="robot-svg-wrapper">
               <svg class="robot-svg-graphic" viewBox="0 0 140 140" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Animated friendly Argus robot assistant">
                 <defs>
-                  <!-- Head Metallic Spherical Gradient -->
+                  <!-- Head Metallic Spherical Gradient (Obsidian-Crimson) -->
                   <linearGradient id="robotHeadGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#334155" />
-                    <stop offset="45%" stop-color="#1E293B" />
-                    <stop offset="100%" stop-color="#0F172A" />
+                    <stop offset="0%" stop-color="#3D1B20" />
+                    <stop offset="45%" stop-color="#1F0B0E" />
+                    <stop offset="100%" stop-color="#0D0204" />
                   </linearGradient>
 
                   <!-- Glossy Visor Gradient -->
                   <linearGradient id="robotVisorGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stop-color="#0F172A" />
-                    <stop offset="100%" stop-color="#020617" />
+                    <stop offset="0%" stop-color="#120205" />
+                    <stop offset="100%" stop-color="#020000" />
                   </linearGradient>
 
-                  <!-- Cyan Accent Gradient -->
+                  <!-- Crimson Accent Gradient -->
                   <linearGradient id="robotCyanGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#5EEAD4" />
-                    <stop offset="100%" stop-color="#00F2FE" />
+                    <stop offset="0%" stop-color="#FF9A8A" />
+                    <stop offset="100%" stop-color="#FF2A2F" />
                   </linearGradient>
 
                   <!-- Glow Filter -->
@@ -222,40 +220,40 @@
                 </defs>
 
                 <!-- Listening Ripple Halo Ring -->
-                <circle class="robot-listening-halo" cx="70" cy="65" r="48" stroke="#00F2FE" stroke-width="2" fill="none" opacity="0" />
+                <circle class="robot-listening-halo" cx="70" cy="65" r="48" stroke="#FF2A2F" stroke-width="2" fill="none" opacity="0" />
 
                 <!-- Antenna Rod & Beacon -->
-                <line x1="70" y1="26" x2="70" y2="14" stroke="#94A3B8" stroke-width="2.5" stroke-linecap="round" />
+                <line x1="70" y1="26" x2="70" y2="14" stroke="#6B4C4E" stroke-width="2.5" stroke-linecap="round" />
                 <circle cx="70" cy="12" r="4.5" fill="url(#robotCyanGrad)" filter="url(#robotTealGlow)" />
 
                 <!-- Floating Head Shell -->
-                <rect x="25" y="26" width="90" height="74" rx="37" fill="url(#robotHeadGrad)" stroke="rgba(94, 234, 212, 0.3)" stroke-width="1.5" />
+                <rect x="25" y="26" width="90" height="74" rx="37" fill="url(#robotHeadGrad)" stroke="rgba(255, 122, 112, 0.35)" stroke-width="1.5" />
 
                 <!-- Ear Pods / Headphone Sensors -->
-                <rect x="18" y="48" width="10" height="28" rx="5" fill="#1E293B" stroke="url(#robotCyanGrad)" stroke-width="1.5" />
-                <rect x="112" y="48" width="10" height="28" rx="5" fill="#1E293B" stroke="url(#robotCyanGrad)" stroke-width="1.5" />
+                <rect x="18" y="48" width="10" height="28" rx="5" fill="#0D0204" stroke="url(#robotCyanGrad)" stroke-width="1.5" />
+                <rect x="112" y="48" width="10" height="28" rx="5" fill="#0D0204" stroke="url(#robotCyanGrad)" stroke-width="1.5" />
 
                 <!-- Glossy Curved Visor Screen -->
-                <rect x="34" y="38" width="72" height="48" rx="22" fill="url(#robotVisorGrad)" stroke="rgba(0, 242, 254, 0.4)" stroke-width="1.5" />
+                <rect x="34" y="38" width="72" height="48" rx="22" fill="url(#robotVisorGrad)" stroke="rgba(255, 42, 47, 0.45)" stroke-width="1.5" />
 
                 <!-- Visor Top Sheen Reflection -->
-                <path d="M42 45C52 41 88 41 98 45" stroke="rgba(255, 255, 255, 0.25)" stroke-width="1.8" stroke-linecap="round" />
+                <path d="M42 45C52 41 88 41 98 45" stroke="rgba(255, 217, 211, 0.2)" stroke-width="1.8" stroke-linecap="round" />
 
-                <!-- Friendly Glowing Cyan Ocular Eyes -->
+                <!-- Glowing Crimson Ocular Eyes -->
                 <g class="robot-eye robot-eye-left" filter="url(#robotTealGlow)">
-                  <circle cx="53" cy="58" r="7.5" fill="#00F2FE" />
-                  <circle cx="51" cy="55" r="2.5" fill="#FFFFFF" />
+                  <circle cx="53" cy="58" r="7.5" fill="#FF2A2F" />
+                  <circle cx="51" cy="55" r="2.5" fill="#FFD9D3" />
                 </g>
                 <g class="robot-eye robot-eye-right" filter="url(#robotTealGlow)">
-                  <circle cx="87" cy="58" r="7.5" fill="#00F2FE" />
-                  <circle cx="85" cy="55" r="2.5" fill="#FFFFFF" />
+                  <circle cx="87" cy="58" r="7.5" fill="#FF2A2F" />
+                  <circle cx="85" cy="55" r="2.5" fill="#FFD9D3" />
                 </g>
 
                 <!-- Voice Equalizer Mouth Resonance Wave (Speaking Animation) -->
                 <path class="robot-mouth-wave" d="M57 73C63 76 77 76 83 73" stroke="url(#robotCyanGrad)" stroke-width="2.5" stroke-linecap="round" fill="none" opacity="0.6" />
 
                 <!-- Floating Torso Capsule -->
-                <path d="M48 104C48 100 58 98 70 98C82 98 92 100 92 104L88 116C88 120 80 122 70 122C60 122 52 120 52 116Z" fill="#1E293B" stroke="rgba(255, 255, 255, 0.1)" stroke-width="1.2" />
+                <path d="M48 104C48 100 58 98 70 98C82 98 92 100 92 104L88 116C88 120 80 122 70 122C60 122 52 120 52 116Z" fill="#170609" stroke="rgba(255, 154, 138, 0.16)" stroke-width="1.2" />
                 
                 <!-- Central Argus Optical Core Lens -->
                 <circle cx="70" cy="110" r="5" fill="url(#robotCyanGrad)" filter="url(#robotTealGlow)" />
@@ -745,11 +743,31 @@
       const sessionSkipped = (typeof sessionStorage !== 'undefined') ? sessionStorage.getItem('argus_profile_skipped') : null;
 
       if (!isCompleted && !sessionSkipped) {
-        // First visit or incomplete without session skip -> auto present modal
-        setTimeout(() => {
-          this.openModal();
-          // Do not autoplay welcome speech without user click to respect browser autoplay policies
-        }, 350);
+        const triggerOpen = () => {
+          if (!ProfileStorage.isCompleted() && !(typeof sessionStorage !== 'undefined' && sessionStorage.getItem('argus_profile_skipped'))) {
+            this.openModal();
+          }
+        };
+        const introActive = Boolean(
+          typeof document !== 'undefined' &&
+          document.body &&
+          document.body.classList &&
+          document.body.classList.contains('intro-active')
+        );
+        if (introActive && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+          if (!this._introDeferredListenerAttached) {
+            this._introDeferredListenerAttached = true;
+            window.addEventListener('argus:intro-complete', () => {
+              setTimeout(triggerOpen, 320);
+            }, { once: true });
+          }
+        } else {
+          // First visit or incomplete without session skip (no intro stage active) -> auto present modal
+          setTimeout(() => {
+            triggerOpen();
+            // Do not autoplay welcome speech without user click to respect browser autoplay policies
+          }, 350);
+        }
       } else if (!isCompleted && sessionSkipped) {
         // Show subtle top banner
         if (this.incompleteBanner) this.incompleteBanner.classList.add('active');
