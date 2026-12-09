@@ -55,10 +55,10 @@
     }
 
     _initCanvas() {
-      // Clear container and inject Canvas with obsidian-crimson ambient glow
+      // Clear container and inject Canvas with warm cream-orange ambient glow
       this.container.innerHTML = `
         <div class="robot-interactive-wrapper" id="robot-3d-wrapper" tabindex="0" role="button" aria-label="Argus assistant. Tap or press Enter to speak or stop." style="position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; cursor: pointer;">
-          <div class="robot-ambient-glow" id="robot-3d-glow" aria-hidden="true" style="position: absolute; width: 230px; height: 230px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 42, 47, 0.30) 0%, rgba(165, 13, 21, 0.14) 45%, transparent 72%); filter: blur(26px); pointer-events: none; transition: background 0.4s ease;"></div>
+          <div class="robot-ambient-glow" id="robot-3d-glow" aria-hidden="true" style="position: absolute; width: 230px; height: 230px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 107, 26, 0.24) 0%, rgba(255, 176, 103, 0.14) 45%, transparent 72%); filter: blur(26px); pointer-events: none; transition: background 0.4s ease;"></div>
           <canvas id="robot-3d-canvas" width="${this.width * 2}" height="${this.height * 2}" style="width: ${this.width}px; height: ${this.height}px; display: block; z-index: 2;"></canvas>
         </div>
       `;
@@ -156,15 +156,15 @@
     _updateAura(state) {
       if (!this.glowElem) return;
       if (state === 'listening' || state === 'listening-wake') {
-        this.glowElem.style.background = 'radial-gradient(circle, rgba(255, 59, 59, 0.48) 0%, rgba(255, 122, 112, 0.20) 50%, transparent 72%)';
+        this.glowElem.style.background = 'radial-gradient(circle, rgba(255, 107, 26, 0.44) 0%, rgba(255, 176, 103, 0.22) 50%, transparent 72%)';
       } else if (state === 'speaking') {
-        this.glowElem.style.background = 'radial-gradient(circle, rgba(255, 154, 138, 0.45) 0%, rgba(255, 42, 47, 0.22) 50%, transparent 72%)';
+        this.glowElem.style.background = 'radial-gradient(circle, rgba(255, 140, 36, 0.42) 0%, rgba(255, 107, 26, 0.20) 50%, transparent 72%)';
       } else if (state === 'processing') {
-        this.glowElem.style.background = 'radial-gradient(circle, rgba(255, 179, 71, 0.38) 0%, rgba(255, 42, 47, 0.22) 50%, transparent 72%)';
+        this.glowElem.style.background = 'radial-gradient(circle, rgba(245, 158, 11, 0.40) 0%, rgba(255, 107, 26, 0.20) 50%, transparent 72%)';
       } else if (state === 'error') {
-        this.glowElem.style.background = 'radial-gradient(circle, rgba(245, 158, 11, 0.42) 0%, rgba(239, 68, 68, 0.22) 50%, transparent 72%)';
+        this.glowElem.style.background = 'radial-gradient(circle, rgba(239, 68, 68, 0.36) 0%, rgba(245, 158, 11, 0.18) 50%, transparent 72%)';
       } else {
-        this.glowElem.style.background = 'radial-gradient(circle, rgba(255, 42, 47, 0.30) 0%, rgba(165, 13, 21, 0.14) 45%, transparent 72%)';
+        this.glowElem.style.background = 'radial-gradient(circle, rgba(255, 107, 26, 0.24) 0%, rgba(255, 176, 103, 0.14) 45%, transparent 72%)';
       }
     }
 
@@ -288,24 +288,24 @@
       // 2. Soft Shadow beneath Robot
       const shadowW = Math.max(70, 96 - floatY * 2.5);
       const shadowGrad = ctx.createRadialGradient(cx, 245, 10, cx, 245, shadowW / 2);
-      shadowGrad.addColorStop(0, 'rgba(0, 0, 0, 0.65)');
-      shadowGrad.addColorStop(0.55, 'rgba(107, 0, 8, 0.24)');
+      shadowGrad.addColorStop(0, 'rgba(24, 18, 12, 0.18)');
+      shadowGrad.addColorStop(0.55, 'rgba(255, 107, 26, 0.08)');
       shadowGrad.addColorStop(1, 'transparent');
       ctx.fillStyle = shadowGrad;
       ctx.beginPath();
       ctx.ellipse(cx, 245, shadowW / 2, 9, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // 3. Antenna Rod & Glowing Crimson Situational Beacon
+      // 3. Antenna Rod & Glowing Orange Situational Beacon
       this._drawAntenna(ctx, headX, headY, bodyTilt);
 
-      // 4. Head Shell (Obsidian-Titanium with Crimson Specular Rim)
+      // 4. Head Shell (Pearl Cream-White Ceramic with Warm Specular Rim)
       this._drawHead(ctx, headX, headY, bodyTilt);
 
-      // 5. Visor Screen & Situational Crimson Eyes/Waveforms
+      // 5. Visor Screen & Situational Glowing Orange Eyes/Waveforms
       this._drawVisor(ctx, headX, headY, bodyTilt);
 
-      // 6. Floating Obsidian-Titanium Hands
+      // 6. Floating Pearl Cream-White Hands
       this._drawHands(ctx, cx, cy, floatY);
 
       ctx.restore();
@@ -316,8 +316,8 @@
       ctx.translate(hx, hy);
       ctx.rotate((tilt * Math.PI) / 180);
 
-      // Antenna Rod (Dark Gunmetal Rose)
-      ctx.strokeStyle = '#6B4C4E';
+      // Antenna Rod (Warm Titanium)
+      ctx.strokeStyle = '#9E9489';
       ctx.lineWidth = 3;
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -325,7 +325,7 @@
       ctx.lineTo(0, -90);
       ctx.stroke();
 
-      // Top Beacon (Radiates crimson pulse when listening)
+      // Top Beacon (Radiates orange pulse when listening)
       const beaconRadius = (this.state === 'listening' || this.state === 'listening-wake')
         ? 6 + Math.sin(this.wavePulse) * 1.5
         : 5.5;
@@ -334,7 +334,7 @@
       if (this.state === 'listening' || this.state === 'listening-wake') {
         const ringRad = 9 + ((this.time * 25) % 18);
         const ringAlpha = Math.max(0, 1 - ringRad / 27);
-        ctx.strokeStyle = `rgba(255, 42, 47, ${ringAlpha})`;
+        ctx.strokeStyle = `rgba(255, 107, 26, ${ringAlpha})`;
         ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.arc(0, -92, ringRad, 0, Math.PI * 2);
@@ -344,17 +344,17 @@
       // Beacon Sphere Gradient
       const beaconGrad = ctx.createRadialGradient(-1.5, -93.5, 1, 0, -92, beaconRadius);
       if (this.state === 'error') {
-        beaconGrad.addColorStop(0, '#FDE68A');
-        beaconGrad.addColorStop(0.6, '#F59E0B');
-        beaconGrad.addColorStop(1, '#D97706');
+        beaconGrad.addColorStop(0, '#FECACA');
+        beaconGrad.addColorStop(0.6, '#EF4444');
+        beaconGrad.addColorStop(1, '#B91C1C');
       } else {
-        beaconGrad.addColorStop(0, '#FFD9D3');
-        beaconGrad.addColorStop(0.5, '#FF2A2F');
-        beaconGrad.addColorStop(1, '#6B0008');
+        beaconGrad.addColorStop(0, '#FFE4C7');
+        beaconGrad.addColorStop(0.5, '#FF6B1A');
+        beaconGrad.addColorStop(1, '#C2410C');
       }
 
       ctx.fillStyle = beaconGrad;
-      ctx.shadowColor = (this.state === 'error') ? '#F59E0B' : '#FF2A2F';
+      ctx.shadowColor = (this.state === 'error') ? '#EF4444' : '#FF6B1A';
       ctx.shadowBlur = (this.state === 'listening') ? 16 : 9;
       ctx.beginPath();
       ctx.arc(0, -92, beaconRadius, 0, Math.PI * 2);
@@ -369,30 +369,29 @@
       ctx.translate(hx, hy);
       ctx.rotate((tilt * Math.PI) / 180);
 
-      // 1. Ear Sensors / Sound Cups (Crimson Accent Rings)
+      // 1. Ear Sensors / Sound Cups (Obsidian + Orange Trim)
       const earW = 9;
       const earH = 34;
 
-      // Left & Right Ear
-      ctx.fillStyle = '#080102';
-      ctx.strokeStyle = (this.state === 'listening') ? '#FF2A2F' : 'rgba(255, 42, 47, 0.55)';
+      ctx.fillStyle = '#1C1917';
+      ctx.strokeStyle = (this.state === 'listening') ? '#FF6B1A' : 'rgba(255, 107, 26, 0.55)';
       ctx.lineWidth = 2;
       this._roundRect(ctx, -74, -18, earW, earH, 5, true, true);
       this._roundRect(ctx, 65, -18, earW, earH, 5, true, true);
 
-      // 2. Head Spherical Body (Obsidian-Titanium with Crimson Rim Highlight)
+      // 2. Head Spherical Body (Pearl Cream-White Ceramic)
       const headRadiusX = 66;
       const headRadiusY = 62;
 
       const headGrad = ctx.createRadialGradient(-18, -24, 8, 0, 0, 72);
-      headGrad.addColorStop(0, '#3D1B20');         // Warm rose-gunmetal specular
-      headGrad.addColorStop(0.32, '#1F0B0E');      // Deep crimson obsidian
-      headGrad.addColorStop(0.75, '#0E0305');      // Dark obsidian shell
-      headGrad.addColorStop(1, '#040001');         // Deep rim occlusion
+      headGrad.addColorStop(0, '#FFFFFF');
+      headGrad.addColorStop(0.35, '#FAF7F2');
+      headGrad.addColorStop(0.75, '#EAE2D6');
+      headGrad.addColorStop(1, '#D6CCC0');
 
       ctx.fillStyle = headGrad;
-      ctx.shadowColor = 'rgba(255, 42, 47, 0.16)';
-      ctx.shadowBlur = 18;
+      ctx.shadowColor = 'rgba(24, 18, 12, 0.14)';
+      ctx.shadowBlur = 16;
       ctx.shadowOffsetY = 8;
 
       ctx.beginPath();
@@ -401,8 +400,8 @@
       ctx.shadowBlur = 0;
       ctx.shadowOffsetY = 0;
 
-      // Crimson contour rim highlight
-      ctx.strokeStyle = 'rgba(255, 122, 112, 0.36)';
+      // Subtle warm orange contour rim highlight
+      ctx.strokeStyle = 'rgba(255, 107, 26, 0.30)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
@@ -420,26 +419,26 @@
       const vw = 86;
       const vh = 56;
 
-      // 1. Deep Obsidian Visor Glass Shell
+      // 1. Sleek Glossy Obsidian Visor Glass Shell
       const visorGrad = ctx.createLinearGradient(0, vy - 28, 0, vy + 28);
-      visorGrad.addColorStop(0, '#120205');
-      visorGrad.addColorStop(0.65, '#050001');
-      visorGrad.addColorStop(1, '#000000');
+      visorGrad.addColorStop(0, '#292524');
+      visorGrad.addColorStop(0.65, '#141210');
+      visorGrad.addColorStop(1, '#090807');
 
       ctx.fillStyle = visorGrad;
-      ctx.strokeStyle = 'rgba(255, 42, 47, 0.45)';
+      ctx.strokeStyle = 'rgba(255, 107, 26, 0.45)';
       ctx.lineWidth = 1.5;
       this._roundRect(ctx, vx - vw / 2, vy - vh / 2, vw, vh, 24, true, true);
 
-      // 2. Visor Curved Glass Rose-Pearl Specular Sheen
+      // 2. Visor Curved Glass Specular Sheen
       ctx.save();
       ctx.beginPath();
       ctx.ellipse(vx - 14, vy - 14, 22, 9, -0.25, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 217, 211, 0.12)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
       ctx.fill();
       ctx.restore();
 
-      // 3. Situational Visor Content: Crimson Eyes, Scanning Laser, or Speech Wave
+      // 3. Situational Visor Content: Warm Orange Eyes, Scanning Laser, or Speech Wave
       ctx.save();
       ctx.beginPath();
       this._roundRect(ctx, vx - vw / 2 + 3, vy - vh / 2 + 3, vw - 6, vh - 6, 21, false, false);
@@ -472,34 +471,34 @@
       }
 
       const isError = (this.state === 'error');
-      const eyeColor = isError ? '#F59E0B' : '#FF2A2F';
-      const eyeGlow = isError ? 'rgba(245, 158, 11, 0.7)' : 'rgba(255, 59, 59, 0.85)';
+      const eyeColor = isError ? '#EF4444' : '#FF6B1A';
+      const eyeGlow = isError ? 'rgba(239, 68, 68, 0.72)' : 'rgba(255, 107, 26, 0.85)';
 
       ctx.fillStyle = eyeColor;
       ctx.shadowColor = eyeGlow;
       ctx.shadowBlur = 14;
 
-      // Left Crimson Eye
+      // Left Glowing Orange Eye
       ctx.beginPath();
       ctx.ellipse(vx - eyeSpacing, eyeY, eyeW, eyeH, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Right Crimson Eye
+      // Right Glowing Orange Eye
       ctx.beginPath();
       ctx.ellipse(vx + eyeSpacing, eyeY, eyeW, eyeH, 0, 0, Math.PI * 2);
       ctx.fill();
 
       if (!this.isBlinking) {
-        // Deep iris core ring echoing the intro eyes
-        ctx.fillStyle = isError ? '#78350F' : '#2A0003';
+        // Deep amber-espresso core iris ring echoing the intro eyes
+        ctx.fillStyle = isError ? '#7F1D1D' : '#290E02';
         ctx.shadowBlur = 0;
         ctx.beginPath();
         ctx.arc(vx - eyeSpacing, eyeY, 4.2, 0, Math.PI * 2);
         ctx.arc(vx + eyeSpacing, eyeY, 4.2, 0, Math.PI * 2);
         ctx.fill();
 
-        // Pearl specular catchlight
-        ctx.fillStyle = '#FFD9D3';
+        // Crisp white catchlight
+        ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
         ctx.arc(vx - eyeSpacing + 2.4, eyeY - 3.2, 2.5, 0, Math.PI * 2);
         ctx.arc(vx + eyeSpacing + 2.4, eyeY - 3.2, 2.5, 0, Math.PI * 2);
@@ -513,16 +512,16 @@
       const laserX = vx + this.scanOffset;
       const grad = ctx.createLinearGradient(laserX - 22, 0, laserX + 22, 0);
       grad.addColorStop(0, 'transparent');
-      grad.addColorStop(0.5, '#FF2A2F');
+      grad.addColorStop(0.5, '#FF6B1A');
       grad.addColorStop(1, 'transparent');
 
       ctx.fillStyle = grad;
-      ctx.shadowColor = '#FF3B3B';
+      ctx.shadowColor = '#FF8C24';
       ctx.shadowBlur = 14;
       ctx.fillRect(laserX - 22, vy - 14, 44, 28);
       ctx.shadowBlur = 0;
 
-      ctx.strokeStyle = '#FFD9D3';
+      ctx.strokeStyle = '#FFFFFF';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(laserX, vy - 18);
@@ -537,8 +536,8 @@
       const totalW = bars * barW + (bars - 1) * gap;
       const startX = vx - totalW / 2;
 
-      ctx.fillStyle = '#FF9A8A';
-      ctx.shadowColor = '#FF2A2F';
+      ctx.fillStyle = '#FFB067';
+      ctx.shadowColor = '#FF6B1A';
       ctx.shadowBlur = 12;
 
       for (let i = 0; i < bars; i++) {
@@ -554,20 +553,20 @@
     _drawHands(ctx, cx, cy, floatY) {
       ctx.save();
 
-      // Floating Obsidian-Titanium Hands
+      // Floating Pearl Cream-White Ceramic Hands
       const handGrad = ctx.createRadialGradient(-3, -3, 2, 0, 0, 14);
-      handGrad.addColorStop(0, '#3D1B20');
-      handGrad.addColorStop(0.65, '#170609');
-      handGrad.addColorStop(1, '#050001');
+      handGrad.addColorStop(0, '#FFFFFF');
+      handGrad.addColorStop(0.68, '#FAF7F2');
+      handGrad.addColorStop(1, '#D6CCC0');
 
       let leftHandX = cx - 82 + this.yaw * 10;
       let leftHandY = cy + 42 + Math.sin(this.time * 2 + 1) * 3.5;
 
       ctx.translate(leftHandX, leftHandY);
       ctx.fillStyle = handGrad;
-      ctx.strokeStyle = 'rgba(255, 122, 112, 0.25)';
+      ctx.strokeStyle = 'rgba(255, 107, 26, 0.25)';
       ctx.lineWidth = 1;
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+      ctx.shadowColor = 'rgba(24, 18, 12, 0.14)';
       ctx.shadowBlur = 8;
       ctx.beginPath();
       ctx.ellipse(0, 0, 12, 11, -0.2, 0, Math.PI * 2);
@@ -585,7 +584,7 @@
 
       ctx.translate(rightHandX, rightHandY);
       ctx.fillStyle = handGrad;
-      ctx.strokeStyle = 'rgba(255, 122, 112, 0.25)';
+      ctx.strokeStyle = 'rgba(255, 107, 26, 0.25)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.ellipse(0, 0, 12, 11, 0.2, 0, Math.PI * 2);

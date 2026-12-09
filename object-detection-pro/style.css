@@ -1,11 +1,11 @@
 :root {
-    --primary: #ff7a70;
-    --primary-glow: rgba(255, 42, 47, 0.42);
-    --bg: #050001;
-    --card-bg: rgba(24, 4, 8, 0.78);
-    --glass-border: rgba(255, 42, 47, 0.24);
-    --text: #f6e4e0;
-    --text-dim: #b49290;
+    --primary: #FF6B1A;
+    --primary-glow: rgba(255, 107, 26, 0.36);
+    --bg: #FAF7F2;
+    --card-bg: #FFFDF9;
+    --glass-border: #EAE2D6;
+    --text: #141210;
+    --text-dim: #6E655E;
 }
 
 * {
@@ -29,14 +29,14 @@ body {
     width: 95%;
     max-width: 1200px;
     height: 90vh;
-    background: rgba(12, 2, 5, 0.88);
+    background: #FFFFFF;
     backdrop-filter: blur(20px);
     border: 1px solid var(--glass-border);
     border-radius: 24px;
     display: flex;
     flex-direction: column;
     padding: 30px;
-    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.75);
+    box-shadow: 0 24px 60px rgba(24, 18, 12, 0.08);
     position: relative;
     overflow: hidden;
 }
@@ -70,12 +70,12 @@ header {
 }
 
 .status-pill {
-    background: rgba(255, 255, 255, 0.1);
+    background: #FFF1E6;
     padding: 8px 16px;
     border-radius: 100px;
     font-size: 0.8rem;
-    border: 1px solid var(--glass-border);
-    color: var(--primary);
+    border: 1px solid rgba(255, 107, 26, 0.35);
+    color: #C2410C;
     text-transform: uppercase;
     letter-spacing: 1px;
 }
@@ -163,8 +163,8 @@ main {
 }
 
 .control-card:hover {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.2);
+    background: #FFFDFB;
+    border-color: rgba(255, 107, 26, 0.4);
 }
 
 .control-card h3 {
@@ -263,9 +263,9 @@ footer {
 }
 
 .object-tag {
-    background: rgba(255, 42, 47, 0.12);
-    border: 1px solid rgba(255, 42, 47, 0.35);
-    color: #ffd9d3;
+    background: #FFF1E6;
+    border: 1px solid rgba(255, 107, 26, 0.32);
+    color: #C2410C;
     padding: 6px 12px;
     border-radius: 6px;
     font-size: 0.85rem;
@@ -273,8 +273,8 @@ footer {
 }
 
 .back-btn {
-    background: transparent;
-    color: white;
+    background: #FAF7F2;
+    color: #141210;
     border: 1px solid var(--glass-border);
     padding: 10px 20px;
     border-radius: 8px;
@@ -285,7 +285,8 @@ footer {
 }
 
 .back-btn:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: #FFF1E6;
+    border-color: #FF6B1A;
     transform: translateY(-2px);
 }
 
@@ -307,9 +308,9 @@ footer {
 .loader {
     width: 60px;
     height: 60px;
-    border: 3px solid rgba(255, 42, 47, 0.22);
+    border: 3px solid rgba(255, 107, 26, 0.22);
     border-radius: 50%;
-    border-top-color: #ff2a2f;
+    border-top-color: #FF6B1A;
     animation: spin 1s ease-in-out infinite;
     margin-bottom: 20px;
 }
@@ -325,9 +326,9 @@ footer {
 
 /* Scene Intelligence & Multimodal Vision Card */
 .ai-inspect-card {
-    background: linear-gradient(135deg, rgba(28, 3, 6, 0.72), rgba(255, 42, 47, 0.1));
-    border: 1px solid rgba(255, 42, 47, 0.32);
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+    background: linear-gradient(135deg, #FFF7ED, #FFF1E6);
+    border: 1px solid rgba(255, 107, 26, 0.32);
+    box-shadow: 0 4px 16px rgba(24, 18, 12, 0.05);
 }
 
 .ai-header {
@@ -341,9 +342,9 @@ footer {
     font-size: 0.65rem;
     font-weight: 800;
     letter-spacing: 1.5px;
-    background: rgba(255, 42, 47, 0.16);
-    color: #ffd9d3;
-    border: 1px solid rgba(255, 42, 47, 0.4);
+    background: #FFFFFF;
+    color: #C2410C;
+    border: 1px solid rgba(255, 107, 26, 0.35);
     padding: 3px 8px;
     border-radius: 100px;
 }
@@ -352,9 +353,9 @@ footer {
     width: 100%;
     padding: 12px 18px;
     border-radius: 10px;
-    border: 1px solid #ff2a2f;
-    background: linear-gradient(135deg, rgba(255, 42, 47, 0.28), rgba(107, 0, 8, 0.55));
-    color: #f6e4e0;
+    border: none;
+    background: linear-gradient(135deg, #FF6B1A, #C2410C);
+    color: #FFFFFF;
     font-size: 0.85rem;
     font-weight: 700;
     letter-spacing: 1px;
@@ -364,13 +365,13 @@ footer {
     justify-content: center;
     gap: 8px;
     transition: all 0.25s ease;
-    box-shadow: 0 4px 15px rgba(255, 42, 47, 0.25);
+    box-shadow: 0 4px 15px rgba(255, 107, 26, 0.28);
 }
 
 .inspect-btn:hover:not(:disabled) {
-    background: linear-gradient(135deg, rgba(255, 42, 47, 0.45), rgba(165, 13, 21, 0.7));
+    background: linear-gradient(135deg, #FF8C24, #EA580C);
     transform: translateY(-2px);
-    box-shadow: 0 6px 22px rgba(255, 42, 47, 0.42);
+    box-shadow: 0 6px 20px rgba(255, 107, 26, 0.4);
 }
 
 .inspect-btn:disabled {
@@ -394,13 +395,13 @@ footer {
     bottom: 16px;
     left: 16px;
     right: 16px;
-    background: rgba(12, 2, 5, 0.95);
+    background: rgba(255, 253, 249, 0.96);
     backdrop-filter: blur(25px);
-    border: 1px solid rgba(255, 42, 47, 0.45);
+    border: 1px solid rgba(255, 107, 26, 0.38);
     border-radius: 14px;
     padding: 16px 20px;
     z-index: 25;
-    box-shadow: 0 10px 35px rgba(0, 0, 0, 0.75);
+    box-shadow: 0 12px 35px rgba(24, 18, 12, 0.16);
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -430,15 +431,15 @@ footer {
     font-size: 0.72rem;
     font-weight: 800;
     letter-spacing: 1.5px;
-    color: #ffd9d3;
+    color: #C2410C;
 }
 
 .pulse-dot {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: #ff2a2f;
-    box-shadow: 0 0 10px #ff2a2f;
+    background: #FF6B1A;
+    box-shadow: 0 0 10px #FF6B1A;
     animation: pulseGlow 1.8s infinite;
 }
 
@@ -465,14 +466,14 @@ footer {
 .ai-scene-content {
     font-size: 0.95rem;
     line-height: 1.55;
-    color: #f1f5f9;
+    color: #141210;
 }
 
 .ai-panel-footer {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-top: 1px solid var(--glass-border);
     padding-top: 10px;
 }
 
@@ -483,9 +484,9 @@ footer {
 }
 
 .speak-btn {
-    background: rgba(0, 230, 118, 0.15);
-    border: 1px solid rgba(0, 230, 118, 0.4);
-    color: var(--primary);
+    background: #FFF1E6;
+    border: 1px solid rgba(255, 107, 26, 0.4);
+    color: #C2410C;
     padding: 6px 14px;
     border-radius: 6px;
     font-size: 0.75rem;
@@ -496,7 +497,7 @@ footer {
 }
 
 .speak-btn:hover {
-    background: rgba(0, 230, 118, 0.3);
+    background: #FFEDD5;
 }
 
 .object-tag.unverified {

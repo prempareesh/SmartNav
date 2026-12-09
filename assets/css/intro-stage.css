@@ -1,16 +1,15 @@
 /* ==========================================================================
-   ARGUS.AI — OBSIDIAN & CRIMSON CINEMATIC INTRO & MORPH CHOREOGRAPHY
-   GPU-composited layers with zero scroll repaints and instant RAF suspension.
-   Exact intro palette:
-     Void / Obsidian : #000000, #050001, #1c0306
-     Signature Red   : #ff2a2f, #ff3b3b, #ff7a70, #ff9a8a, #6b0008
-     Pearl Ink       : #f6e4e0, #ffd9d3, #9a7a78
+   ARGUS.AI — LIGHT CREAM & PREMIUM ORANGE INTRO & MORPH CHOREOGRAPHY
+   Canvas        : #FFFFFF -> #FAF7F2 -> #F3EDE3 (Light Cream / Warm Alabaster)
+   Welcome Text  : #111111 (Crisp Charcoal Black)
+   Signature Gold-Orange : #FFB067 -> #FF6B1A -> #B83B08
+   Secondary Ink : #6B625B / #4A433D
    ========================================================================== */
 
 :root {
-  --intro-ink: #f6e4e0;
-  --intro-red: #ff2a2f;
-  --intro-muted: #9a7a78;
+  --intro-ink: #111111;
+  --intro-orange: #ff6b1a;
+  --intro-muted: #6b625b;
 }
 
 /* Lock scroll only while intro cinema/morph owns the viewport */
@@ -31,7 +30,7 @@ body.intro-active {
   overflow: hidden;
   color: var(--intro-ink);
   font-family: 'Jost', 'Inter', system-ui, sans-serif;
-  background: radial-gradient(ellipse at 50% 46%, #1c0306 0%, #050001 55%, #000000 80%);
+  background: radial-gradient(ellipse at 50% 46%, #ffffff 0%, #faf7f2 62%, #f3ede3 100%);
   touch-action: none;
   contain: layout style paint;
   transform: translateZ(0);
@@ -44,7 +43,7 @@ body.intro-active {
   display: none;
 }
 
-/* Welcome Statement */
+/* Welcome Statement — Crisp Black on White */
 .argus-intro-welcome {
   position: absolute;
   margin: 0;
@@ -55,13 +54,13 @@ body.intro-active {
   font-style: italic;
   font-size: clamp(34px, 7vw, 88px);
   letter-spacing: 0.04em;
-  color: var(--intro-ink);
+  color: #111111;
   opacity: 0;
   pointer-events: none;
   will-change: opacity, filter, transform;
 }
 
-/* Twin Crimson Eyes Container */
+/* Twin Warm Amber-Orange Eyes Container */
 .argus-intro-eyes {
   position: absolute;
   display: flex;
@@ -78,7 +77,7 @@ body.intro-active {
   min-width: 0;
   height: auto;
   overflow: visible;
-  filter: drop-shadow(0 0 28px rgba(255, 42, 47, 0.28));
+  filter: drop-shadow(0 12px 28px rgba(255, 107, 26, 0.22));
 }
 
 /* ARGUS AI Wordmark & Tagline Group */
@@ -105,7 +104,7 @@ body.intro-active {
   font-weight: 500;
   font-size: clamp(50px, 12vw, 150px);
   line-height: 1;
-  background: linear-gradient(180deg, #ffd9d3 0%, #ff2a2f 55%, #6b0008 100%);
+  background: linear-gradient(180deg, #ffb067 0%, #ff6b1a 52%, #b83b08 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -116,7 +115,7 @@ body.intro-active {
   margin: 0;
   opacity: 0;
   font-size: clamp(11px, 1.5vw, 15px);
-  font-weight: 300;
+  font-weight: 400;
   letter-spacing: 0.3em;
   color: var(--intro-muted);
   text-align: center;
@@ -133,7 +132,7 @@ body.intro-active {
   gap: 10px;
   background: none;
   border: 0;
-  color: #b49290;
+  color: #574f49;
   font: inherit;
   font-size: 12px;
   letter-spacing: 0.25em;
@@ -145,11 +144,11 @@ body.intro-active {
 }
 
 .argus-intro-hint:hover {
-  color: var(--intro-ink);
+  color: #111111;
 }
 
 .argus-intro-hint:focus-visible {
-  outline: 2px solid var(--intro-red);
+  outline: 2px solid var(--intro-orange);
   outline-offset: 4px;
   border-radius: 8px;
 }
@@ -158,7 +157,7 @@ body.intro-active {
   display: block;
   width: 1px;
   height: 32px;
-  background: linear-gradient(var(--intro-red), transparent);
+  background: linear-gradient(var(--intro-orange), transparent);
   animation: argusScrollDrip 2s ease-in-out infinite;
 }
 
@@ -175,9 +174,9 @@ body.intro-active {
   top: max(18px, env(safe-area-inset-top));
   right: max(20px, env(safe-area-inset-right));
   z-index: 9020;
-  background: rgba(28, 3, 6, 0.72);
-  border: 1px solid rgba(255, 42, 47, 0.36);
-  color: var(--intro-ink);
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(255, 107, 26, 0.35);
+  color: #141210;
   border-radius: 9999px;
   padding: 8px 16px;
   font-family: 'Inter', system-ui, sans-serif;
@@ -186,23 +185,24 @@ body.intro-active {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   cursor: pointer;
+  box-shadow: 0 4px 14px rgba(24, 18, 12, 0.06);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
 }
 
 .btn-skip-intro:hover {
-  background: rgba(107, 0, 8, 0.65);
-  border-color: var(--intro-red);
+  background: #fff7f0;
+  border-color: var(--intro-orange);
   transform: translateY(-1px);
 }
 
 .btn-skip-intro:focus-visible {
-  outline: 2px solid #ffd9d3;
+  outline: 2px solid var(--intro-orange);
   outline-offset: 2px;
 }
 
-/* Dashboard Reveal Readiness (Progressive Enhancement: only hidden while JS morph runs) */
+/* Dashboard Reveal Readiness (Progressive Enhancement) */
 body.intro-active .companion-wrapper {
   opacity: 0;
   pointer-events: none;
