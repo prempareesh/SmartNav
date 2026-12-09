@@ -44,6 +44,32 @@ function loadLocalEnv(primaryEnvVar) {
 }
 
 /**
+ * Resolves the server-side Gemini API key from GEMINI_API_KEY or common aliases.
+ */
+function resolveGeminiApiKey() {
+    const candidates = [
+        process.env.GEMINI_API_KEY,
+        process.env.GOOGLE_GEMINI_API_KEY,
+        process.env.GOOGLE_API_KEY,
+        process.env.GEMINI_AI,
+        process.env.Gemini_Ai
+    ];
+    for (const val of candidates) {
+        if (typeof val === 'string' && val.trim()) {
+            return val.trim();
+        }
+    }
+    return '';
+}
+
+/**
+ * Resolves the server-side NVIDIA API key.
+ */
+function resolveNvidiaApiKey() {
+    return typeof process.env.NVIDIA_API_KEY === 'string' ? process.env.NVIDIA_API_KEY.trim() : '';
+}
+
+/**
  * Parses req.body safely whether already parsed or provided as a raw JSON string.
  * Returns { ok: true, body } or { ok: false } after sending 400 response.
  */
@@ -173,6 +199,8 @@ module.exports = {
     checkSosCooldown,
     recordSosDispatch,
     loadLocalEnv,
+    resolveGeminiApiKey,
+    resolveNvidiaApiKey,
     parseJsonBody,
     _resetSecurityStateForTests
 };

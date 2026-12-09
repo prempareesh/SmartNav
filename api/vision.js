@@ -7,7 +7,15 @@
  */
 
 const { GoogleGenAI } = require('@google/genai');
-const { applyCors, getClientIp, checkRateLimit, loadLocalEnv, parseJsonBody } = require('./_security');
+const {
+    applyCors,
+    getClientIp,
+    checkRateLimit,
+    loadLocalEnv,
+    resolveGeminiApiKey,
+    resolveNvidiaApiKey,
+    parseJsonBody
+} = require('./_security');
 
 loadLocalEnv('NVIDIA_API_KEY');
 loadLocalEnv('GEMINI_API_KEY');
@@ -112,8 +120,8 @@ async function handler(req, res) {
     }
 
     // 2. Validate at least one server-side Vision API Key is configured
-    const nvidiaKey = (process.env.NVIDIA_API_KEY || '').trim();
-    const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+    const nvidiaKey = resolveNvidiaApiKey();
+    const geminiKey = resolveGeminiApiKey();
     if (!nvidiaKey && !geminiKey) {
         return res.status(503).json({
             success: false,

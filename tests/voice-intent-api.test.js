@@ -1645,6 +1645,222 @@ test('/api/vision Shared Execution Deadline, AbortController Cancellation & Boun
     });
 });
 
+test('/api/voice-intent Resilience, Silent Audio Clamp, Alias Env, NVIDIA Fallback & UI Localization (Mocked)', async (t) => {
+    const prevKey = process.env.GEMINI_API_KEY;
+    const prevAlias = process.env.Gemini_Ai;
+    const prevNvidia = process.env.NVIDIA_API_KEY;
+
+    t.afterEach(() => {
+        voiceIntentHandler._setClientFactoryForTests(null);
+        voiceIntentHandler._setFetchImplForTests(null);
+        voiceIntentHandler._setBudgetForTests(null);
+        _resetSecurityStateForTests();
+        if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = prevKey;
+        if (prevAlias === undefined) delete process.env.Gemini_Ai;
+        else process.env.Gemini_Ai = prevAlias;
+        if (prevNvidia === undefined) delete process.env.NVIDIA_API_KEY;
+        else process.env.NVIDIA_API_KEY = prevNvidia;
+    });
+
+    await t.test('1. Clamps silent empty audio transcripts to clarification and normalizes verbose language names', () => {
+        const clamped = voiceIntentHandler.validateIntentPayload({
+            intent: 'describe_scene',
+            transcript: '',
+            detectedLanguage: 'Telugu',
+            responseLanguage: 'తెలుగు',
+            confidence: 0,
+            response: 'నేను మీ పరిసరాలను చూసి చెప్తాను.'
+        }, 'en', '', { isAudioInput: true });
+
+        assert.equal(clamped.intent, 'clarification');
+        assert.equal(clamped.targetModule, 'none');
+        assert.equal(clamped.detectedLanguage, 'te');
+        assert.equal(clamped.responseLanguage, 'te');
+        assert.ok(clamped.response.includes('మళ్లీ చెప్పండి'));
+
+        const normHi = voiceIntentHandler.validateIntentPayload({
+            intent: 'general_question',
+            transcript: 'भारत की राजधानी क्या है',
+            detectedLanguage: 'Hindi',
+            responseLanguage: 'hi-IN',
+            confidence: 0.96,
+            response: 'भारत की राजधानी नई दिल्ली है।'
+        }, 'en');
+        assert.equal(normHi.detectedLanguage, 'hi');
+        assert.equal(normHi.responseLanguage, 'hi');
+    });
+
+    await t.test('1b. Silent empty audio with high confidence (0.95) still classifies as clarification across EN/TE/HI while keeping valid transcripts', async () => {
+        process.env.GEMINI_API_KEY = 'TEST_KEY_ONLY';
+        for (const lang of ['en', 'te', 'hi']) {
+            voiceIntentHandler._setClientFactoryForTests(() => ({
+                models: {
+                    generateContent: async () => ({
+                        text: JSON.stringify({
+                            intent: 'describe_scene',
+                            transcript: '   ',
+                            detectedLanguage: lang,
+                            responseLanguage: lang,
+                            targetModule: 'vision_aid',
+                            visionMode: 'scene',
+                            visionPrompt: 'Describe everything ahead',
+                            confidence: 0.95,
+                            response: 'Fake scene response that must not pass through.'
+                        })
+                    })
+                }
+            }));
+
+            const { req, res } = createReqRes('POST', {
+                audio: 'data:audio/webm;base64,' + 'A'.repeat(120),
+                language: lang
+            });
+            await voiceIntentHandler(req, res);
+            assert.equal(res.statusCode, 200);
+            assert.equal(res.body.success, true);
+            assert.equal(res.body.intent.intent, 'clarification');
+            assert.equal(res.body.intent.action, 'clarify');
+            assert.equal(res.body.intent.module, 'none');
+            assert.equal(res.body.intent.targetModule, 'none');
+            assert.equal(res.body.intent.visionPrompt, '');
+            assert.equal(res.body.intent.responseLanguage, lang);
+            assert.equal(res.body.intent.transcript, '');
+            if (lang === 'en') assert.ok(res.body.intent.response.includes('repeat'));
+            if (lang === 'te') assert.ok(res.body.intent.response.includes('మళ్లీ చెప్పండి'));
+            if (lang === 'hi') assert.ok(res.body.intent.response.includes('दोबारा बोलें'));
+        }
+
+        // Non-empty valid audio transcript remains completely unaffected
+        voiceIntentHandler._setClientFactoryForTests(() => ({
+            models: {
+                generateContent: async () => ({
+                    text: JSON.stringify({
+                        intent: 'count_objects',
+                        transcript: 'నా ముందు ఎంతమంది ఉన్నారు?',
+                        detectedLanguage: 'te',
+                        responseLanguage: 'te',
+                        targetModule: 'none',
+                        visionMode: 'scene',
+                        visionPrompt: 'How many people are in front of the user?',
+                        confidence: 0.95,
+                        response: 'చూసి చెప్తాను.'
+                    })
+                })
+            }
+        }));
+        const validReqRes = createReqRes('POST', {
+            audio: 'data:audio/webm;base64,' + 'A'.repeat(120),
+            language: 'en'
+        });
+        await voiceIntentHandler(validReqRes.req, validReqRes.res);
+        assert.equal(validReqRes.res.statusCode, 200);
+        assert.equal(validReqRes.res.body.intent.intent, 'count_objects');
+        assert.equal(validReqRes.res.body.intent.transcript, 'నా ముందు ఎంతమంది ఉన్నారు?');
+    });
+
+    await t.test('2. Resolves Gemini_Ai alias and falls back to NVIDIA NIM LLM on Gemini 503/missing key for unrelated EN/TE/HI queries', async () => {
+        delete process.env.GEMINI_API_KEY;
+        process.env.Gemini_Ai = 'ALIAS_TEST_KEY';
+        process.env.NVIDIA_API_KEY = 'TEST_NVIDIA';
+
+        let seenGeminiKey = '';
+        voiceIntentHandler._setClientFactoryForTests((k) => {
+            seenGeminiKey = k;
+            return {
+                models: {
+                    generateContent: async () => {
+                        throw Object.assign(new Error('503 UNAVAILABLE'), { status: 503 });
+                    }
+                }
+            };
+        });
+        voiceIntentHandler._setFetchImplForTests(async () => ({
+            ok: true,
+            json: async () => ({
+                choices: [{
+                    message: {
+                        content: '```json\n{"intent":"general_question","transcript":"గురుత్వాకర్షణ శక్తి అంటే ఏమిటి?","detectedLanguage":"te","responseLanguage":"te","targetModule":"none","visionMode":"scene","visionPrompt":"","confidence":0.95,"response":"వస్తువులను భూమి తనవైపు లాగే ప్రకృతి బలాన్ని గురుత్వాకర్షణ శక్తి అంటారు."}\n```'
+                    }
+                }]
+            })
+        }));
+
+        const { req, res } = createReqRes('POST', {
+            transcript: 'గురుత్వాకర్షణ శక్తి అంటే ఏమిటి?',
+            language: 'te',
+            allowProviderFallback: true
+        });
+        await voiceIntentHandler(req, res);
+        assert.equal(seenGeminiKey, 'ALIAS_TEST_KEY');
+        assert.equal(res.statusCode, 200);
+        assert.equal(res.body.provider, 'nvidia');
+        assert.equal(res.body.intent.intent, 'general_question');
+        assert.equal(res.body.intent.responseLanguage, 'te');
+        assert.ok(res.body.intent.response.includes('గురుత్వాకర్షణ'));
+    });
+
+    await t.test('3. Empty 0-byte Safari recording returns no-speech (not unsupported-format) & audio error auto-recovers via SpeechRecognition', async () => {
+        const prevNavDesc = Object.getOwnPropertyDescriptor(global, 'navigator');
+        delete require.cache[require.resolve('../assets/js/voice-profile-core.js')];
+        const Core = require('../assets/js/voice-profile-core.js');
+        const svc = new Core.ArgusSpeechService('te');
+
+        let trackStops = 0;
+        Object.defineProperty(global, 'navigator', {
+            configurable: true,
+            value: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => { trackStops++; } }] }) } }
+        });
+
+        try {
+            global.window.MediaRecorder = class EmptySafariRecorder {
+                static isTypeSupported() { return false; }
+                constructor() { this.state = 'inactive'; this.mimeType = ''; }
+                start() { this.state = 'recording'; }
+                stop() {
+                    this.state = 'inactive';
+                    if (this.onstop) this.onstop();
+                }
+            };
+            const recPromise = svc.recordAudioCommand({ maxDurationMs: 2000 });
+            await new Promise((r) => setTimeout(r, 15));
+            svc.stopAudioRecording();
+            const recRes = await recPromise;
+            assert.equal(recRes.ok, false);
+            assert.equal(recRes.reason, 'no-speech');
+            assert.equal(trackStops, 1);
+
+            // Audio service 503 with fallbackToSpeechTranscript hands off once to SpeechRecognition -> transcript endpoint
+            const { controller, spoken } = createCompanionHarness({
+                fetchImpl: async () => ({
+                    ok: false,
+                    status: 503,
+                    json: async () => ({
+                        success: false,
+                        errorCode: 'GEMINI_KEY_MISSING',
+                        fallbackToSpeechTranscript: true
+                    })
+                })
+            });
+            controller.setLanguage('te', false);
+            assert.equal(controller.tapButtonLabel.textContent, 'మాట్లాడడానికి నొక్కండి');
+            assert.equal(controller.robotStatusText.textContent, 'సిద్ధంగా ఉంది');
+
+            let commandStarted = 0;
+            controller.speechService.isSupported = () => true;
+            controller.startCommandListening = () => { commandStarted++; };
+
+            await controller.processAudioVoiceCommand('data:audio/mp4;base64,' + 'A'.repeat(120), 'audio/mp4');
+            await new Promise((r) => setTimeout(r, 40));
+
+            assert.equal(commandStarted, 1, 'Must automatically start SpeechRecognition once when audio backend flags fallbackToSpeechTranscript');
+            assert.ok(spoken.some((s) => s.text.includes('స్పష్టంగా చెప్పండి')));
+        } finally {
+            if (prevNavDesc) Object.defineProperty(global, 'navigator', prevNavDesc);
+        }
+    });
+});
+
 test('Live Gemini Intent + Vision Classification (Runs only when GEMINI_API_KEY env var is set)', {
     skip: !process.env.GEMINI_API_KEY
 }, async () => {
@@ -1653,7 +1869,8 @@ test('Live Gemini Intent + Vision Classification (Runs only when GEMINI_API_KEY 
     const cases = [
         { transcript: 'What does my surroundings look like?', language: 'en', expectedIntents: ['describe_scene', 'visual_question'] },
         { transcript: 'నా ముందు ఎంతమంది ఉన్నారు?', language: 'te', expectedIntents: ['visual_question', 'count_objects', 'queue_analysis'], expectedLang: 'te' },
-        { transcript: 'मेरे सामने जो लिखा है वह पढ़ो।', language: 'hi', expectedIntents: ['read_text', 'visual_question'], expectedLang: 'hi' }
+        { transcript: 'मेरे सामने जो लिखा है वह पढ़ो।', language: 'hi', expectedIntents: ['read_text', 'visual_question'], expectedLang: 'hi' },
+        { transcript: 'What is gravity?', language: 'en', expectedIntents: ['general_question'] }
     ];
 
     for (const c of cases) {

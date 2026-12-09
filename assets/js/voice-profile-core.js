@@ -1896,6 +1896,13 @@
             onstopTimer = null;
           }
 
+          const hasSizedChunks = chunks.some((c) => c && typeof c.size === 'number');
+          const totalChunkBytes = chunks.reduce((sum, c) => sum + (c && typeof c.size === 'number' ? c.size : 0), 0);
+          if (chunks.length === 0 || (hasSizedChunks && totalChunkBytes < 128)) {
+            finishWithError('no-speech', 'No audio speech captured.');
+            return;
+          }
+
           // Detect actual recorded MIME without ever relabeling bytes as a different format
           const chunkMime = chunks.find((c) => c && typeof c.type === 'string' && c.type.trim())?.type || '';
           const actualFullMime = String(recorder.mimeType || chunkMime || chosenMime || '').trim();
