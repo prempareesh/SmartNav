@@ -193,23 +193,23 @@
             <div class="robot-svg-wrapper">
               <svg class="robot-svg-graphic" viewBox="0 0 140 140" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Animated friendly Argus robot assistant">
                 <defs>
-                  <!-- Head Metallic Spherical Gradient (Obsidian-Crimson) -->
+                  <!-- Head Metallic Spherical Gradient (Pearl Cream & Warm Titanium) -->
                   <linearGradient id="robotHeadGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#3D1B20" />
-                    <stop offset="45%" stop-color="#1F0B0E" />
-                    <stop offset="100%" stop-color="#0D0204" />
+                    <stop offset="0%" stop-color="#FFFFFF" />
+                    <stop offset="50%" stop-color="#FAF7F2" />
+                    <stop offset="100%" stop-color="#E6DED4" />
                   </linearGradient>
 
                   <!-- Glossy Visor Gradient -->
                   <linearGradient id="robotVisorGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stop-color="#120205" />
-                    <stop offset="100%" stop-color="#020000" />
+                    <stop offset="0%" stop-color="#292524" />
+                    <stop offset="100%" stop-color="#0C0A09" />
                   </linearGradient>
 
-                  <!-- Crimson Accent Gradient -->
+                  <!-- Warm Orange Accent Gradient -->
                   <linearGradient id="robotCyanGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#FF9A8A" />
-                    <stop offset="100%" stop-color="#FF2A2F" />
+                    <stop offset="0%" stop-color="#FFB067" />
+                    <stop offset="100%" stop-color="#FF6B1A" />
                   </linearGradient>
 
                   <!-- Glow Filter -->
@@ -220,40 +220,40 @@
                 </defs>
 
                 <!-- Listening Ripple Halo Ring -->
-                <circle class="robot-listening-halo" cx="70" cy="65" r="48" stroke="#FF2A2F" stroke-width="2" fill="none" opacity="0" />
+                <circle class="robot-listening-halo" cx="70" cy="65" r="48" stroke="#FF6B1A" stroke-width="2" fill="none" opacity="0" />
 
                 <!-- Antenna Rod & Beacon -->
-                <line x1="70" y1="26" x2="70" y2="14" stroke="#6B4C4E" stroke-width="2.5" stroke-linecap="round" />
+                <line x1="70" y1="26" x2="70" y2="14" stroke="#9E9489" stroke-width="2.5" stroke-linecap="round" />
                 <circle cx="70" cy="12" r="4.5" fill="url(#robotCyanGrad)" filter="url(#robotTealGlow)" />
 
                 <!-- Floating Head Shell -->
-                <rect x="25" y="26" width="90" height="74" rx="37" fill="url(#robotHeadGrad)" stroke="rgba(255, 122, 112, 0.35)" stroke-width="1.5" />
+                <rect x="25" y="26" width="90" height="74" rx="37" fill="url(#robotHeadGrad)" stroke="rgba(255, 107, 26, 0.35)" stroke-width="1.5" />
 
                 <!-- Ear Pods / Headphone Sensors -->
-                <rect x="18" y="48" width="10" height="28" rx="5" fill="#0D0204" stroke="url(#robotCyanGrad)" stroke-width="1.5" />
-                <rect x="112" y="48" width="10" height="28" rx="5" fill="#0D0204" stroke="url(#robotCyanGrad)" stroke-width="1.5" />
+                <rect x="18" y="48" width="10" height="28" rx="5" fill="#1C1917" stroke="url(#robotCyanGrad)" stroke-width="1.5" />
+                <rect x="112" y="48" width="10" height="28" rx="5" fill="#1C1917" stroke="url(#robotCyanGrad)" stroke-width="1.5" />
 
                 <!-- Glossy Curved Visor Screen -->
-                <rect x="34" y="38" width="72" height="48" rx="22" fill="url(#robotVisorGrad)" stroke="rgba(255, 42, 47, 0.45)" stroke-width="1.5" />
+                <rect x="34" y="38" width="72" height="48" rx="22" fill="url(#robotVisorGrad)" stroke="rgba(255, 107, 26, 0.45)" stroke-width="1.5" />
 
                 <!-- Visor Top Sheen Reflection -->
-                <path d="M42 45C52 41 88 41 98 45" stroke="rgba(255, 217, 211, 0.2)" stroke-width="1.8" stroke-linecap="round" />
+                <path d="M42 45C52 41 88 41 98 45" stroke="rgba(255, 255, 255, 0.2)" stroke-width="1.8" stroke-linecap="round" />
 
-                <!-- Glowing Crimson Ocular Eyes -->
+                <!-- Glowing Warm Orange Ocular Eyes -->
                 <g class="robot-eye robot-eye-left" filter="url(#robotTealGlow)">
-                  <circle cx="53" cy="58" r="7.5" fill="#FF2A2F" />
-                  <circle cx="51" cy="55" r="2.5" fill="#FFD9D3" />
+                  <circle cx="53" cy="58" r="7.5" fill="#FF6B1A" />
+                  <circle cx="51" cy="55" r="2.5" fill="#FFFFFF" />
                 </g>
                 <g class="robot-eye robot-eye-right" filter="url(#robotTealGlow)">
-                  <circle cx="87" cy="58" r="7.5" fill="#FF2A2F" />
-                  <circle cx="85" cy="55" r="2.5" fill="#FFD9D3" />
+                  <circle cx="87" cy="58" r="7.5" fill="#FF6B1A" />
+                  <circle cx="85" cy="55" r="2.5" fill="#FFFFFF" />
                 </g>
 
                 <!-- Voice Equalizer Mouth Resonance Wave (Speaking Animation) -->
                 <path class="robot-mouth-wave" d="M57 73C63 76 77 76 83 73" stroke="url(#robotCyanGrad)" stroke-width="2.5" stroke-linecap="round" fill="none" opacity="0.6" />
 
                 <!-- Floating Torso Capsule -->
-                <path d="M48 104C48 100 58 98 70 98C82 98 92 100 92 104L88 116C88 120 80 122 70 122C60 122 52 120 52 116Z" fill="#170609" stroke="rgba(255, 154, 138, 0.16)" stroke-width="1.2" />
+                <path d="M48 104C48 100 58 98 70 98C82 98 92 100 92 104L88 116C88 120 80 122 70 122C60 122 52 120 52 116Z" fill="#FAF7F2" stroke="rgba(255, 107, 26, 0.25)" stroke-width="1.2" />
                 
                 <!-- Central Argus Optical Core Lens -->
                 <circle cx="70" cy="110" r="5" fill="url(#robotCyanGrad)" filter="url(#robotTealGlow)" />

@@ -962,7 +962,7 @@ describe('SmartNav Master Upgrade Regression Suite', () => {
     assert.equal(intro.init(), true);
     assert.equal(bodyEl.classList.contains('intro-active'), true);
     assert.equal(robotPausedState, 'paused', '3D robot canvas stays paused while intro is running');
-    assert.ok(eyes.innerHTML.includes('#ff3b3b') && eyes.innerHTML.includes('argus-eye-c0'));
+    assert.ok(eyes.innerHTML.includes('#ff6b1a') && eyes.innerHTML.includes('argus-eye-c0'));
 
     // T = 0.7: Welcome blurs in; Eyes still invisible
     intro.render(0.7);
@@ -990,11 +990,15 @@ describe('SmartNav Master Upgrade Regression Suite', () => {
     assert.ok(cancelledRafs.length >= 1, 'Intro RAF must be cancelled after dashboard settles');
     assert.ok(dispatchedEvents.includes('argus:intro-complete'));
 
-    // Deliberate reverse back to eyes pauses robot again cleanly
-    intro.reverseToEyes();
-    assert.equal(intro.completed, false);
-    assert.equal(intro.targetT, 5);
-    assert.equal(robotPausedState, 'paused');
+    // Once completed, scrolling back up or swiping down must NOT bring intro back
+    const wheelCbs = winListeners.get('wheel') || [];
+    wheelCbs.forEach((cb) => cb({ deltaY: -300, preventDefault: () => {} }));
+    const tsCbs = winListeners.get('touchstart') || [];
+    const teCbs = winListeners.get('touchend') || [];
+    tsCbs.forEach((cb) => cb({ touches: [{ clientY: 100 }] }));
+    teCbs.forEach((cb) => cb({ changedTouches: [{ clientY: 320 }] }));
+    assert.equal(intro.completed, true, 'Scrolling back up after completion must keep dashboard active');
+    assert.equal(robotPausedState, 'resumed');
     intro.destroy();
   });
 
@@ -1025,7 +1029,7 @@ describe('SmartNav Master Upgrade Regression Suite', () => {
     assert.match(profileSrc, /introActive[\s\S]*argus:intro-complete/, 'ProfileSetupUI must defer auto-open when intro-active is present');
   });
 
-  test('14. Obsidian & Crimson color system applied across index, companion, robot, modals & all 6 modules without scroll-jank fixed backgrounds', () => {
+  test('14. White/Cream-White & Premium Orange color system applied across index, companion, robot, modals & all 6 modules without scroll-jank fixed backgrounds', () => {
     const readRel = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
     const indexHtml = readRel('index.html');
     const introCss = readRel('assets/css/intro-stage.css');
@@ -1039,17 +1043,17 @@ describe('SmartNav Master Upgrade Regression Suite', () => {
     assert.ok(indexHtml.includes('assets/js/intro-morph-controller.js'));
     assert.ok(indexHtml.includes('id="btn-skip-intro"'));
     assert.ok(indexHtml.includes('id="btn-replay-intro"'));
-    assert.ok(introCss.includes('#1c0306') && introCss.includes('#ff2a2f') && introCss.includes('#ffd9d3'));
-    assert.equal(companionCss.includes('background-attachment: fixed'), false, 'Must not use laggy background-attachment: fixed');
-    assert.ok(companionCss.includes('#050001') && companionCss.includes('#ff2a2f') && companionCss.includes('#f6e4e0'));
-    assert.ok(profileCss.includes('#ff2a2f') && sosCss.includes('#ff2a2f'));
-    assert.ok(robotJs.includes('#FF2A2F') && robotJs.includes('pause()') && robotJs.includes('resume()'));
+    assert.ok(introCss.includes('#ffffff') && introCss.includes('#111111') && introCss.includes('#ff6b1a'));
+    assert.equal(/background-attachment\s*:\s*fixed/i.test(companionCss), false, 'Must not use laggy background-attachment: fixed');
+    assert.ok(companionCss.includes('#FAF7F2') && companionCss.includes('#FF6B1A') && companionCss.includes('#141210'));
+    assert.ok(profileCss.includes('#FFFDF9') && profileCss.includes('#FF6B1A') && sosCss.includes('#FFFDF9'));
+    assert.ok(robotJs.includes('#FF6B1A') && robotJs.includes('pause()') && robotJs.includes('resume()'));
 
-    // Check harmonized module stylesheets preserve safety states while adopting Obsidian-Crimson ground
-    assert.ok(readRel('Camera Check/style.css').includes('#050001'));
-    assert.ok(readRel('Visual Explanation/vision-aid.css').includes('#050001') && readRel('Visual Explanation/vision-aid.css').includes('#ff2a2f'));
-    assert.ok(readRel('object-detection-pro/style.css').includes('#050001') && readRel('object-detection-pro/style.css').includes('#ff2a2f'));
-    assert.ok(readRel('Night-Vision/style.css').includes('#1c0306'));
-    assert.ok(readRel('queue-detection/style.css').includes('#1c0306'));
+    // Check harmonized module stylesheets preserve safety states while adopting Cream-White + Orange ground
+    assert.ok(readRel('Camera Check/style.css').includes('#FAF7F2') && readRel('Camera Check/style.css').includes('#FF6B1A'));
+    assert.ok(readRel('Visual Explanation/vision-aid.css').includes('#FAF7F2') && readRel('Visual Explanation/vision-aid.css').includes('#FF6B1A'));
+    assert.ok(readRel('object-detection-pro/style.css').includes('#FAF7F2') && readRel('object-detection-pro/style.css').includes('#FF6B1A'));
+    assert.ok(readRel('Night-Vision/style.css').includes('#faf7f2'));
+    assert.ok(readRel('queue-detection/style.css').includes('#faf7f2') && readRel('queue-detection/style.css').includes('#FF6B1A'));
   });
 });

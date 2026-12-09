@@ -17,7 +17,7 @@
     <!-- Argus Voice Profile Onboarding Styles -->
     <link rel="stylesheet" href="assets/css/profile-setup.css">
 
-    <!-- Argus Single-Page Companion Interface Styles (Obsidian & Crimson) -->
+    <!-- Argus Single-Page Companion Interface Styles (Cream-White & Premium Orange) -->
     <link rel="stylesheet" href="assets/css/companion-ui.css">
     <link rel="stylesheet" href="assets/css/sos-modal.css">
     <script>
@@ -59,11 +59,11 @@
             <div class="companion-brand-group">
                 <a href="/" class="companion-brand-logo" aria-label="Argus.AI Home">
                     <svg class="argus-eye-logo-svg" viewBox="0 0 36 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                        <!-- Stylised Crimson Argus Eye matching Intro Signature -->
-                        <ellipse cx="18" cy="14" rx="17" ry="12" stroke="#ff7a70" stroke-width="2" fill="#0d0204"/>
-                        <circle cx="18" cy="14" r="8" fill="#ff2a2f"/>
-                        <circle cx="18" cy="14" r="4" fill="#050001"/>
-                        <circle cx="19.8" cy="12.2" r="1.6" fill="#ffd9d3"/>
+                        <!-- Stylised Warm Orange Argus Eye matching Intro Signature -->
+                        <ellipse cx="18" cy="14" rx="17" ry="12" stroke="#141210" stroke-width="2" fill="#FFFFFF"/>
+                        <circle cx="18" cy="14" r="8" fill="#FF6B1A"/>
+                        <circle cx="18" cy="14" r="4" fill="#141210"/>
+                        <circle cx="19.8" cy="12.2" r="1.6" fill="#FFFFFF"/>
                     </svg>
                     <span class="companion-wordmark">Argus.AI</span>
                 </a>
@@ -103,10 +103,10 @@
         <main role="main">
             <section class="companion-hero-section" id="companion-robot-stage" aria-label="Argus AI Assistant Stage">
                 
-                <!-- Hero Left: Interactive Obsidian-Crimson 3D Robot -->
+                <!-- Hero Left: Interactive Pearl-Cream & Orange 3D Robot -->
                 <div class="hero-col-robot" id="interactive-3d-robot-container">
                     <div class="robot-ambient-glow" aria-hidden="true"></div>
-                    <img src="assets/img/argus-3d-cyan-robot.png" loading="lazy" decoding="async" alt="Argus 3D crimson vision companion" class="robot-3d-companion-img" width="260" height="260">
+                    <img src="assets/img/argus-3d-cyan-robot.png" loading="lazy" decoding="async" alt="Argus 3D cream and orange vision companion" class="robot-3d-companion-img" width="260" height="260">
                 </div>
 
                 <!-- Hero Center: Greeting, Prominent Tap to Speak Button & Ready Indicator -->
@@ -150,7 +150,7 @@
                 <div class="hero-col-vision">
                     <div class="vision-assistant-card">
                         <div class="vision-assistant-icon-badge" aria-hidden="true">
-                            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#ffd9d3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#EA580C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
                                 <circle cx="12" cy="13" r="4"/>
                             </svg>
@@ -312,7 +312,7 @@
 
             <!-- View 1: Contact Setup Form -->
             <div id="sos-setup-view" style="display: none;">
-                <p style="font-size: 0.88rem; color: #cbd5e1; margin-top: 0; margin-bottom: 16px; line-height: 1.5;">
+                <p style="font-size: 0.88rem; color: #4A433D; margin-top: 0; margin-bottom: 16px; line-height: 1.5;">
                     Configure your primary trusted contact. In an emergency, Argus.AI will notify this recipient via WhatsApp.
                 </p>
 
@@ -349,20 +349,20 @@
             <div id="sos-countdown-view" style="display: none;" role="alert" aria-live="assertive">
                 <div class="sos-contact-badge">
                     <div class="sos-contact-info-block">
-                        <span style="font-size: 0.72rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px;">Alert Recipient</span>
+                        <span style="font-size: 0.72rem; color: #6E655E; text-transform: uppercase; letter-spacing: 0.5px;">Alert Recipient</span>
                         <span id="sos-display-name" class="sos-contact-name-tag">Contact Name</span>
                         <span id="sos-display-phone" class="sos-contact-phone-tag">+91 98765 43210</span>
                     </div>
                     <button type="button" class="sos-btn-secondary" onclick="openContactSetupModal(true)">Edit</button>
                 </div>
 
-                <div id="sos-mode-pill" style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 700; padding: 4px 10px; border-radius: 12px; background: rgba(255, 42, 47, 0.16); color: #ffd9d3; border: 1px solid rgba(255, 42, 47, 0.35); margin-bottom: 12px;">
+                <div id="sos-mode-pill" style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 700; padding: 4px 10px; border-radius: 12px; background: rgba(255, 107, 26, 0.12); color: #C2410C; border: 1px solid rgba(255, 107, 26, 0.32); margin-bottom: 12px;">
                     🧪 Test Mode Active (Safe Simulation)
                 </div>
 
                 <div id="sos-countdown-number" class="sos-countdown-display">5</div>
 
-                <p id="sos-countdown-caption" style="text-align: center; color: #f8fafc; font-size: 0.9rem; margin: 4px 0 16px 0;">
+                <p id="sos-countdown-caption" style="text-align: center; color: #141210; font-size: 0.9rem; margin: 4px 0 16px 0;">
                     Emergency alert dispatching in <span id="sos-countdown-sec">5</span> seconds...
                 </p>
 
@@ -378,7 +378,7 @@
                     Processing alert...
                 </div>
 
-                <div id="sos-location-info" style="font-size: 0.82rem; color: #cbd5e1; margin: 12px 0 6px 0;">
+                <div id="sos-location-info" style="font-size: 0.82rem; color: #4A433D; margin: 12px 0 6px 0;">
                     📍 Location Status: Inquiring GPS...
                 </div>
 
@@ -386,7 +386,7 @@
                 <a href="tel:112" class="btn-call-112" id="sos-call-112-btn">
                     <span>📞 Dial 112 (National Emergency Helpline)</span>
                 </a>
-                <div style="font-size: 0.72rem; color: #94a3b8; text-align: center; margin-top: 4px;">
+                <div style="font-size: 0.72rem; color: #6E655E; text-align: center; margin-top: 4px;">
                     Note: Tapping opens your phone dialer for 112. Web browsers cannot place automatic calls without user confirmation.
                 </div>
 

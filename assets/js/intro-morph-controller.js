@@ -68,8 +68,8 @@
       const a = (i / 100) * Math.PI * 2;
       const r1 = 26 + rand() * 6;
       const r2 = 52 + rand() * 12;
-      const stroke = rand() > 0.5 ? '#ff9a8a' : '#3a0005';
-      const op = (0.14 + rand() * 0.32).toFixed(2);
+      const stroke = rand() > 0.5 ? '#ffb870' : '#431407';
+      const op = (0.16 + rand() * 0.34).toFixed(2);
       const sw = (0.6 + rand() * 1.2).toFixed(1);
       fiberParts.push(
         `<line x1="${(Math.cos(a) * r1).toFixed(1)}" y1="${(Math.sin(a) * r1).toFixed(1)}" ` +
@@ -81,28 +81,28 @@
     const lashParts = [];
     for (let j = 0; j < 15; j++) {
       lashParts.push(
-        `<line class="lash" data-t="${((j + 0.5) / 15).toFixed(3)}" stroke="#1a0406" stroke-width="2" stroke-linecap="round"/>`
+        `<line class="lash" data-t="${((j + 0.5) / 15).toFixed(3)}" stroke="#1c1917" stroke-width="2" stroke-linecap="round"/>`
       );
     }
 
     return (
       `<svg class="eye" viewBox="0 0 400 220" aria-hidden="true"><defs>` +
       `<clipPath id="argus-eye-c${index}"><path class="cp" d=""/></clipPath>` +
-      `<radialGradient id="argus-eye-s${index}" cx="50%" cy="50%" r="60%"><stop offset="0" stop-color="#f1e3df"/><stop offset=".7" stop-color="#c4a7a2"/><stop offset="1" stop-color="#5a3a38"/></radialGradient>` +
-      `<radialGradient id="argus-eye-i${index}" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#2a0003"/><stop offset=".35" stop-color="#a50d15"/><stop offset=".7" stop-color="#ff3b3b"/><stop offset=".92" stop-color="#7a0a10"/><stop offset="1" stop-color="#1a0204"/></radialGradient>` +
-      `<radialGradient id="argus-eye-l${index}" cx="50%" cy="0%" r="90%"><stop offset="0" stop-color="#000" stop-opacity=".88"/><stop offset=".55" stop-color="#000" stop-opacity="0"/></radialGradient>` +
+      `<radialGradient id="argus-eye-s${index}" cx="50%" cy="50%" r="60%"><stop offset="0" stop-color="#ffffff"/><stop offset=".7" stop-color="#ede8df"/><stop offset="1" stop-color="#a3988c"/></radialGradient>` +
+      `<radialGradient id="argus-eye-i${index}" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#290e02"/><stop offset=".35" stop-color="#c2410c"/><stop offset=".7" stop-color="#ff6b1a"/><stop offset=".92" stop-color="#9a3412"/><stop offset="1" stop-color="#1c0b04"/></radialGradient>` +
+      `<radialGradient id="argus-eye-l${index}" cx="50%" cy="0%" r="90%"><stop offset="0" stop-color="#1c1917" stop-opacity=".65"/><stop offset=".55" stop-color="#1c1917" stop-opacity="0"/></radialGradient>` +
       `<radialGradient id="argus-eye-h${index}" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>` +
-      `<linearGradient id="argus-eye-g${index}" x1="0" x2="1"><stop offset="0" stop-color="#ff2a2f" stop-opacity="0"/><stop offset=".5" stop-color="#ff7a70"/><stop offset="1" stop-color="#ff2a2f" stop-opacity="0"/></linearGradient>` +
+      `<linearGradient id="argus-eye-g${index}" x1="0" x2="1"><stop offset="0" stop-color="#ff6b1a" stop-opacity="0"/><stop offset=".5" stop-color="#ffb067"/><stop offset="1" stop-color="#ff6b1a" stop-opacity="0"/></linearGradient>` +
       `</defs><g clip-path="url(#argus-eye-c${index})">` +
       `<rect width="400" height="220" fill="url(#argus-eye-s${index})"/>` +
       `<g class="iris" transform="translate(200 110)"><circle r="66" fill="url(#argus-eye-i${index})"/>` +
       fiberParts.join('') +
-      `<circle r="66" fill="none" stroke="#0f0102" stroke-width="7" stroke-opacity=".9"/>` +
-      `<circle class="pupil" r="23" fill="#020000"/>` +
+      `<circle r="66" fill="none" stroke="#1c1917" stroke-width="7" stroke-opacity=".88"/>` +
+      `<circle class="pupil" r="23" fill="#0d0704"/>` +
       `<ellipse cx="-20" cy="-24" rx="15" ry="10" fill="url(#argus-eye-h${index})"/>` +
-      `<circle cx="22" cy="24" r="4.5" fill="#fff" fill-opacity=".55"/></g>` +
+      `<circle cx="22" cy="24" r="4.5" fill="#fff" fill-opacity=".65"/></g>` +
       `<rect width="400" height="220" fill="url(#argus-eye-l${index})"/></g>` +
-      `<path class="ol" d="" fill="none" stroke="#120304" stroke-width="5" stroke-linejoin="round"/>` +
+      `<path class="ol" d="" fill="none" stroke="#181411" stroke-width="5" stroke-linejoin="round"/>` +
       `<path class="gd" d="" fill="none" stroke="url(#argus-eye-g${index})" stroke-width="2.4" stroke-linecap="round"/>` +
       lashParts.join('') +
       `</svg>`
@@ -269,54 +269,33 @@
       const win = this.win;
       if (!win) return;
 
-      // Wheel: during intro/morph drive smoothly forward/back;
-      // on dashboard at scrollY === 0, deliberate upward overscroll smoothly reverses back to Eyes.
+      // Wheel: during intro/morph drive forward or step back;
+      // once settled on dashboard (completed === true), never return to intro via scroll-back.
       this._listen(win, 'wheel', (e) => {
-        if (!this.completed) {
-          if (typeof e.preventDefault === 'function') e.preventDefault();
-          if (Math.abs(e.deltaY) < 4) return;
-          if (e.deltaY > 0) {
-            this.advanceForward();
-          } else {
-            this.stepBack();
-          }
-          return;
-        }
-
-        // Already settled on dashboard: do not block normal scrolling
-        if ((win.scrollY || 0) <= 2 && e.deltaY < -4 && !this._isModalOpen()) {
-          this._overscrollUp += Math.abs(e.deltaY);
-          clearTimeout(this._overscrollResetTimer);
-          this._overscrollResetTimer = setTimeout(() => {
-            this._overscrollUp = 0;
-          }, 260);
-          if (this._overscrollUp >= 160) {
-            this._overscrollUp = 0;
-            this.reverseToEyes();
-          }
+        if (this.completed) return;
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        if (Math.abs(e.deltaY) < 4) return;
+        if (e.deltaY > 0) {
+          this.advanceForward();
         } else {
-          this._overscrollUp = 0;
+          this.stepBack();
         }
       }, { passive: false });
 
       this._listen(win, 'touchstart', (e) => {
-        if (e.touches && e.touches[0]) {
+        if (!this.completed && e.touches && e.touches[0]) {
           this.touchY = e.touches[0].clientY;
         }
       }, { passive: true });
 
       this._listen(win, 'touchend', (e) => {
-        if (this.touchY === null || !e.changedTouches || !e.changedTouches[0]) return;
+        if (this.completed || this.touchY === null || !e.changedTouches || !e.changedTouches[0]) return;
         const dy = this.touchY - e.changedTouches[0].clientY;
         this.touchY = null;
         if (Math.abs(dy) < 28) return;
 
-        if (!this.completed) {
-          if (dy > 0) this.advanceForward();
-          else this.stepBack();
-        } else if ((win.scrollY || 0) <= 2 && dy < -95 && !this._isModalOpen()) {
-          this.reverseToEyes();
-        }
+        if (dy > 0) this.advanceForward();
+        else this.stepBack();
       }, { passive: true });
 
       this._listen(win, 'keydown', (e) => {

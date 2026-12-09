@@ -1,71 +1,68 @@
 /* ==========================================================================
-   ARGUS.AI — OBSIDIAN & CRIMSON LUXURY UI/UX SYSTEM
-   Extracted Palette Source: Argus Crimson Eyes Intro
-     Deep Obsidian Void : #000000 / #050001 / #1c0306
-     Signature Crimson  : #ff2a2f / #ff3b3b / #a50d15 / #6b0008
-     Coral & Pearl Highlight : #ff7a70 / #ff9a8a / #ffd9d3
-     Warm Ivory Ink     : #f6e4e0 / #b49290 / #9a7a78
+   ARGUS.AI — CREAM-WHITE & PREMIUM ORANGE LUXURY UI/UX SYSTEM
+   Warm Alabaster / Cream-White Canvas : #FFFFFF / #FAF7F2 / #F3EDE3
+   Signature Premium Orange             : #FFB067 -> #FF6B1A -> #C2410C
+   Crisp Espresso Charcoal Ink          : #141210 / #4A433D / #6E655E
    ========================================================================== */
 
 :root {
-  /* Obsidian Surfaces */
-  --argus-page-bg: #000000;
-  --argus-page-bg-gradient: radial-gradient(ellipse at 50% 18%, #1c0306 0%, #050001 55%, #000000 100%);
-  --argus-card-surface: rgba(12, 2, 5, 0.90);
-  --argus-panel-surface: rgba(24, 4, 8, 0.78);
-  --argus-surface-elevated: rgba(34, 6, 11, 0.84);
-  --argus-surface-hover: rgba(107, 0, 8, 0.36);
-  --argus-border: rgba(255, 42, 47, 0.22);
-  --argus-border-subtle: rgba(255, 154, 138, 0.14);
+  /* Warm Cream-White Canvas & Card Surfaces */
+  --argus-page-bg: #FAF7F2;
+  --argus-page-bg-gradient: radial-gradient(ellipse at 50% 16%, #FFFFFF 0%, #FAF7F2 60%, #F3EDE3 100%);
+  --argus-card-surface: #FFFFFF;
+  --argus-panel-surface: #FFFDF9;
+  --argus-surface-elevated: #FAF6F0;
+  --argus-surface-hover: #FFF4EB;
+  --argus-border: #EAE2D6;
+  --argus-border-subtle: #F0E9DE;
 
-  /* Crimson Accents */
-  --argus-red: #ff2a2f;
-  --argus-crimson-bright: #ff3b3b;
-  --argus-crimson-mid: #a50d15;
-  --argus-crimson-deep: #6b0008;
-  --argus-coral: #ff7a70;
-  --argus-rose: #ff9a8a;
-  --argus-pearl-red: #ffd9d3;
+  /* Signature Premium Orange Accents */
+  --argus-orange: #FF6B1A;
+  --argus-orange-bright: #FF8C24;
+  --argus-orange-deep: #C2410C;
+  --argus-orange-gold: #FFB067;
+  --argus-orange-tint: rgba(255, 107, 26, 0.11);
+  --argus-orange-glow: rgba(255, 107, 26, 0.34);
 
-  /* Compatibility Semantic Aliases */
-  --argus-navy: #f6e4e0;
-  --argus-navy-light: #2b070c;
-  --argus-blue: #ff7a70;
-  --argus-blue-hover: #ff2a2f;
-  --argus-cyan: #ff2a2f;
-  --argus-cyan-glow: rgba(255, 42, 47, 0.45);
-  --argus-cyan-tint: rgba(255, 42, 47, 0.14);
+  /* Compatibility Aliases */
+  --argus-navy: #141210;
+  --argus-navy-light: #2C221B;
+  --argus-blue: #EA580C;
+  --argus-blue-hover: #C2410C;
+  --argus-cyan: #FF6B1A;
+  --argus-cyan-glow: rgba(255, 107, 26, 0.36);
+  --argus-cyan-tint: rgba(255, 107, 26, 0.12);
 
   /* High-Contrast Typography Colors */
-  --argus-text-title: #f6e4e0;
-  --argus-text-body: #d6beb9;
-  --argus-text-muted: #b49290;
-  --argus-text-white: #f6e4e0;
+  --argus-text-title: #141210;
+  --argus-text-body: #4A433D;
+  --argus-text-muted: #6E655E;
+  --argus-text-white: #FFFFFF;
 
-  /* Tool Icon Frames (Harmonized Dark Crimson-Tinted Luxury Badges) */
-  --tool-green-bg: rgba(16, 185, 129, 0.14);
-  --tool-green-fg: #6ee7b7;
-  --tool-blue-bg: rgba(255, 122, 112, 0.14);
-  --tool-blue-fg: #ff9a8a;
-  --tool-purple-bg: rgba(255, 42, 47, 0.14);
-  --tool-purple-fg: #ffd9d3;
-  --tool-orange-bg: rgba(251, 146, 60, 0.15);
-  --tool-orange-fg: #fdba74;
-  --tool-cyan-bg: rgba(244, 63, 94, 0.15);
-  --tool-cyan-fg: #fda4af;
-  --tool-indigo-bg: rgba(165, 13, 21, 0.24);
-  --tool-indigo-fg: #ff7a70;
+  /* Pastel Tool Frame Colors (Harmonized Light Cream/White Palette) */
+  --tool-green-bg: #E6F9F0;
+  --tool-green-fg: #059669;
+  --tool-blue-bg: #FFF1E6;
+  --tool-blue-fg: #EA580C;
+  --tool-purple-bg: #FEF3C7;
+  --tool-purple-fg: #D97706;
+  --tool-orange-bg: #FFEDD5;
+  --tool-orange-fg: #C2410C;
+  --tool-cyan-bg: #E0F2FE;
+  --tool-cyan-fg: #0284C7;
+  --tool-indigo-bg: #F3E8FF;
+  --tool-indigo-fg: #7C3AED;
 
-  /* Emergency SOS Coral/Red */
-  --argus-sos-red: #ff2a2f;
-  --argus-sos-red-hover: #d9141a;
-  --argus-sos-shadow: rgba(255, 42, 47, 0.42);
+  /* Emergency SOS Coral/Red (Unmistakable Safety Signal) */
+  --argus-sos-red: #EF4444;
+  --argus-sos-red-hover: #DC2626;
+  --argus-sos-shadow: rgba(239, 68, 68, 0.32);
 
   /* Elevation & Shadows */
-  --argus-shadow-dashboard: 0 28px 90px rgba(0, 0, 0, 0.9), 0 0 64px rgba(107, 0, 8, 0.26);
-  --argus-shadow-card: 0 4px 16px rgba(0, 0, 0, 0.45);
-  --argus-shadow-card-hover: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 22px rgba(255, 42, 47, 0.18);
-  --argus-shadow-cta: 0 0 32px rgba(255, 42, 47, 0.42), 0 10px 28px rgba(0, 0, 0, 0.65);
+  --argus-shadow-dashboard: 0 22px 64px rgba(24, 18, 12, 0.08), 0 2px 12px rgba(24, 18, 12, 0.03);
+  --argus-shadow-card: 0 2px 10px rgba(24, 18, 12, 0.04);
+  --argus-shadow-card-hover: 0 10px 26px rgba(24, 18, 12, 0.08), 0 0 18px rgba(255, 107, 26, 0.12);
+  --argus-shadow-cta: 0 0 28px rgba(255, 107, 26, 0.34), 0 10px 26px rgba(20, 18, 16, 0.22);
 
   /* Typography */
   --argus-font: 'Jost', 'Inter', 'Noto Sans Telugu', 'Noto Sans Devanagari', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -89,7 +86,7 @@
   border: 0;
 }
 
-/* Body: Pure GPU-friendly Obsidian Crimson Canvas */
+/* Body: Pure GPU-friendly Warm Cream-White Canvas */
 body.companion-mode {
   background-color: var(--argus-page-bg);
   color: var(--argus-text-body);
@@ -97,7 +94,7 @@ body.companion-mode {
   margin: 0;
   padding: 0;
   min-height: 100vh;
-  color-scheme: dark;
+  color-scheme: light;
   -webkit-font-smoothing: antialiased;
   position: relative;
 }
@@ -120,16 +117,14 @@ body.companion-mode::before {
   background: var(--argus-card-surface);
   border: 1px solid var(--argus-border);
   border-radius: 28px;
-  box-shadow: var(--argus-shadow-dashboard), inset 0 1px 0 rgba(255, 217, 211, 0.08);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  box-shadow: var(--argus-shadow-dashboard);
   display: flex;
   flex-direction: column;
   position: relative;
 }
 
 /* ==========================================================================
-   1. COMPACT HEADER (OBSIDIAN & CRIMSON)
+   1. COMPACT HEADER (CREAM-WHITE & ORANGE SIGNATURE)
    ========================================================================== */
 .companion-header {
   display: flex;
@@ -157,25 +152,25 @@ body.companion-mode::before {
   width: 38px;
   height: 30px;
   flex-shrink: 0;
-  filter: drop-shadow(0 0 8px rgba(255, 42, 47, 0.35));
+  filter: drop-shadow(0 2px 8px rgba(255, 107, 26, 0.22));
 }
 
 .companion-wordmark {
   font-family: var(--argus-font-display);
-  font-size: 1.65rem;
+  font-size: 1.7rem;
   font-weight: 500;
-  letter-spacing: 0.06em;
-  background: linear-gradient(180deg, #ffd9d3 0%, #ff2a2f 65%, #a50d15 100%);
+  letter-spacing: 0.05em;
+  background: linear-gradient(180deg, #FFB067 0%, #FF6B1A 52%, #B83B08 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
 .companion-tagline {
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   color: var(--argus-text-muted);
   font-weight: 400;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
 }
 
 /* Right Header Actions: Language Selector, Profile Dropdown & Emergency SOS */
@@ -208,7 +203,7 @@ body.companion-mode::before {
 .header-language-wrapper:hover,
 .header-language-wrapper:focus-within {
   background: var(--argus-surface-hover);
-  border-color: var(--argus-red);
+  border-color: var(--argus-orange);
 }
 
 .language-globe-icon {
@@ -229,8 +224,8 @@ body.companion-mode::before {
 }
 
 .header-language-select option {
-  background: #120306;
-  color: var(--argus-text-title);
+  background: #FFFFFF;
+  color: #141210;
   font-family: inherit;
   font-weight: 500;
   padding: 6px;
@@ -254,15 +249,15 @@ body.companion-mode::before {
 
 .btn-companion-profile:hover {
   background: var(--argus-surface-hover);
-  border-color: var(--argus-red);
+  border-color: var(--argus-orange);
 }
 
 .profile-avatar-circle {
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #ff2a2f 0%, #6b0008 100%);
-  color: #ffd9d3;
+  background: linear-gradient(135deg, #FF6B1A 0%, #C2410C 100%);
+  color: #FFFFFF;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -278,23 +273,23 @@ body.companion-mode::before {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: linear-gradient(135deg, #ff3b3b 0%, #a50d15 100%);
+  background: var(--argus-sos-red);
   color: #FFFFFF;
-  border: 1px solid rgba(255, 217, 211, 0.25);
+  border: none;
   border-radius: 9999px;
   padding: 9px 18px;
   font-size: 0.88rem;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 4px 18px var(--argus-sos-shadow);
+  box-shadow: 0 4px 14px var(--argus-sos-shadow);
   transition: all 0.2s ease;
   font-family: inherit;
 }
 
 .btn-companion-sos-header:hover {
-  background: linear-gradient(135deg, #ff2a2f 0%, #7a0a10 100%);
+  background: var(--argus-sos-red-hover);
   transform: translateY(-1px);
-  box-shadow: 0 6px 22px rgba(255, 42, 47, 0.55);
+  box-shadow: 0 6px 18px var(--argus-sos-shadow);
 }
 
 .btn-companion-sos-header:active {
@@ -302,7 +297,7 @@ body.companion-mode::before {
 }
 
 /* ==========================================================================
-   2. HERO SECTION (ARGUS CRIMSON STAGE & INTERACTIVE CONTROLS)
+   2. HERO SECTION (CREAM-WHITE STAGE & PREMIUM ORANGE ROBOT)
    ========================================================================== */
 .companion-hero-section {
   display: grid;
@@ -313,7 +308,7 @@ body.companion-mode::before {
   position: relative;
 }
 
-/* Left Hero: Interactive Crimson 3D Robot with Crimson Halo */
+/* Left Hero: Interactive Ceramic-Cream 3D Robot with Orange Halo */
 .hero-col-robot {
   display: flex;
   align-items: center;
@@ -326,7 +321,7 @@ body.companion-mode::before {
   width: 250px;
   height: 250px;
   border-radius: 50%;
-  background: radial-gradient(circle, var(--argus-cyan-tint) 0%, transparent 72%);
+  background: radial-gradient(circle, var(--argus-orange-tint) 0%, transparent 72%);
   z-index: 0;
   pointer-events: none;
 }
@@ -339,7 +334,7 @@ body.companion-mode::before {
   max-height: 260px;
   object-fit: contain;
   transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-  filter: drop-shadow(0 12px 28px rgba(255, 42, 47, 0.22));
+  filter: drop-shadow(0 12px 24px rgba(255, 107, 26, 0.16));
 }
 
 .hero-col-robot:hover .robot-3d-companion-img {
@@ -366,7 +361,7 @@ body.companion-mode::before {
 }
 
 .greeting-name-highlight {
-  background: linear-gradient(180deg, #ffd9d3 0%, #ff7a70 55%, #ff2a2f 100%);
+  background: linear-gradient(180deg, #FFB067 0%, #FF6B1A 52%, #B83B08 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -392,9 +387,9 @@ body.companion-mode::before {
   display: inline-flex;
   align-items: center;
   gap: 14px;
-  background: linear-gradient(135deg, #1c0306 0%, #2d060c 100%);
-  color: #f6e4e0;
-  border: 1px solid rgba(255, 42, 47, 0.45);
+  background: linear-gradient(135deg, #181411 0%, #2C221B 100%);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 107, 26, 0.42);
   border-radius: 9999px;
   padding: 12px 30px 12px 16px;
   font-size: 1.05rem;
@@ -409,22 +404,22 @@ body.companion-mode::before {
 
 .btn-tap-to-speak-pill:hover {
   transform: translateY(-2px);
-  box-shadow: 0 0 38px rgba(255, 42, 47, 0.58), 0 12px 28px rgba(0, 0, 0, 0.7);
-  border-color: var(--argus-red);
+  box-shadow: 0 0 36px rgba(255, 107, 26, 0.52), 0 12px 28px rgba(20, 18, 16, 0.28);
+  border-color: var(--argus-orange);
 }
 
 .btn-tap-to-speak-pill:active {
   transform: translateY(0);
 }
 
-/* Crimson Mic Circle Inside Pill */
+/* Orange Mic Circle Inside Pill */
 .tap-mic-circle {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: rgba(255, 42, 47, 0.18);
-  border: 1.5px solid var(--argus-red);
-  color: var(--argus-pearl-red);
+  background: rgba(255, 107, 26, 0.2);
+  border: 1.5px solid var(--argus-orange);
+  color: var(--argus-orange-gold);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -433,8 +428,8 @@ body.companion-mode::before {
 }
 
 .btn-tap-to-speak-pill:hover .tap-mic-circle {
-  background: var(--argus-red);
-  color: #050001;
+  background: var(--argus-orange);
+  color: #141210;
 }
 
 .tap-to-speak-text {
@@ -447,8 +442,8 @@ body.companion-mode::before {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: rgba(28, 3, 6, 0.45);
-  border: 1px solid rgba(255, 154, 138, 0.14);
+  background: var(--argus-panel-surface);
+  border: 1px solid var(--argus-border);
   padding: 5px 12px;
   color: var(--argus-text-title);
   font-size: 0.88rem;
@@ -461,7 +456,7 @@ body.companion-mode::before {
 
 .status-indicator-pill:hover {
   background: var(--argus-surface-hover);
-  border-color: rgba(255, 42, 47, 0.35);
+  border-color: rgba(255, 107, 26, 0.4);
 }
 
 .btn-tap-to-speak-pill:focus-visible,
@@ -472,23 +467,23 @@ body.companion-mode::before {
 .btn-open-camera:focus-visible,
 .footer-link-btn:focus-visible,
 .robot-interactive-wrapper:focus-visible {
-  outline: 3px solid var(--argus-red);
+  outline: 3px solid var(--argus-orange);
   outline-offset: 2px;
 }
 
 .btn-tap-to-speak-pill.is-listening {
-  border-color: var(--argus-red);
-  box-shadow: 0 0 36px rgba(255, 42, 47, 0.65), 0 8px 24px rgba(0, 0, 0, 0.7);
+  border-color: var(--argus-orange);
+  box-shadow: 0 0 36px rgba(255, 107, 26, 0.58), 0 8px 24px rgba(20, 18, 16, 0.28);
 }
 
 .btn-tap-to-speak-pill.is-processing {
-  border-color: #ffb347;
-  box-shadow: 0 0 28px rgba(255, 179, 71, 0.45), 0 8px 20px rgba(0, 0, 0, 0.65);
+  border-color: #F59E0B;
+  box-shadow: 0 0 26px rgba(245, 158, 11, 0.45), 0 8px 20px rgba(20, 18, 16, 0.25);
 }
 
 .btn-tap-to-speak-pill.is-error {
   border-color: #EF4444;
-  box-shadow: 0 0 24px rgba(239, 68, 68, 0.55), 0 8px 20px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 0 24px rgba(239, 68, 68, 0.45), 0 8px 20px rgba(20, 18, 16, 0.25);
 }
 
 .status-indicator-dot {
@@ -497,29 +492,29 @@ body.companion-mode::before {
   border-radius: 50%;
   background: #10B981;
   display: inline-block;
-  box-shadow: 0 0 8px rgba(16, 185, 129, 0.6);
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.55);
   transition: background-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .companion-hero-section.state-listening .status-indicator-dot,
 .companion-hero-section.state-listening-wake .status-indicator-dot,
 .status-indicator-pill.active-listening .status-indicator-dot {
-  background: var(--argus-red);
-  box-shadow: 0 0 12px rgba(255, 42, 47, 0.85);
+  background: var(--argus-orange);
+  box-shadow: 0 0 12px rgba(255, 107, 26, 0.85);
   animation: statusPulse 1.2s infinite;
 }
 
 .companion-hero-section.state-processing .status-indicator-dot,
 .status-indicator-pill.state-processing .status-indicator-dot {
-  background: #ffb347;
-  box-shadow: 0 0 10px rgba(255, 179, 71, 0.75);
+  background: #F59E0B;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.75);
   animation: statusPulse 1s infinite;
 }
 
 .companion-hero-section.state-speaking .status-indicator-dot,
 .status-indicator-pill.state-speaking .status-indicator-dot {
-  background: #ff9a8a;
-  box-shadow: 0 0 10px rgba(255, 154, 138, 0.8);
+  background: #EA580C;
+  box-shadow: 0 0 10px rgba(234, 88, 12, 0.7);
 }
 
 .companion-hero-section.state-error .status-indicator-dot,
@@ -534,9 +529,9 @@ body.companion-mode::before {
 }
 
 .voice-transcript-card.has-error {
-  border-color: rgba(239, 68, 68, 0.65);
-  background: rgba(127, 29, 29, 0.35);
-  color: #FECACA;
+  border-color: #FECACA;
+  background: #FEF2F2;
+  color: #991B1B;
 }
 
 @keyframes statusPulse {
@@ -557,7 +552,7 @@ body.companion-mode::before {
 .compact-wave-bar {
   width: 2.5px;
   height: 100%;
-  background: var(--argus-red);
+  background: var(--argus-orange);
   border-radius: 2px;
   animation: waveBounce 0.8s ease-in-out infinite alternate;
 }
@@ -575,7 +570,7 @@ body.companion-mode::before {
 .voice-transcript-card {
   margin-top: 14px;
   padding: 10px 14px;
-  background: rgba(24, 4, 8, 0.78);
+  background: var(--argus-panel-surface);
   border: 1px solid var(--argus-border);
   border-radius: 12px;
   font-size: 0.86rem;
@@ -612,24 +607,24 @@ body.companion-mode::before {
 .vision-assistant-card:hover {
   transform: translateY(-2px);
   box-shadow: var(--argus-shadow-card-hover);
-  border-color: rgba(255, 42, 47, 0.45);
+  border-color: rgba(255, 107, 26, 0.45);
 }
 
 .vision-assistant-icon-badge {
   width: 48px;
   height: 48px;
   border-radius: 14px;
-  background: rgba(255, 42, 47, 0.14);
-  border: 1px solid rgba(255, 42, 47, 0.28);
+  background: #FFF1E6;
+  border: 1px solid rgba(255, 107, 26, 0.24);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--argus-red);
+  color: var(--argus-orange);
   margin-bottom: 12px;
 }
 
 .vision-assistant-icon-badge svg {
-  stroke: var(--argus-pearl-red);
+  stroke: var(--argus-orange-deep);
 }
 
 .vision-assistant-title {
@@ -651,25 +646,25 @@ body.companion-mode::before {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: linear-gradient(135deg, #a50d15 0%, #6b0008 100%);
-  border: 1px solid rgba(255, 122, 112, 0.35);
-  color: #f6e4e0;
+  background: linear-gradient(135deg, #FF6B1A 0%, #C2410C 100%);
+  color: #FFFFFF;
   text-decoration: none;
   border-radius: 9999px;
   padding: 10px 20px;
   font-size: 0.86rem;
   font-weight: 600;
+  box-shadow: 0 4px 14px rgba(255, 107, 26, 0.25);
   transition: all 0.2s ease;
 }
 
 .btn-open-camera:hover {
-  background: linear-gradient(135deg, #ff2a2f 0%, #a50d15 100%);
+  background: linear-gradient(135deg, #FF8C24 0%, #EA580C 100%);
   transform: translateY(-1px);
-  box-shadow: 0 6px 20px rgba(255, 42, 47, 0.35);
+  box-shadow: 0 6px 20px rgba(255, 107, 26, 0.38);
 }
 
 /* ==========================================================================
-   3. SIX CORE ASSISTIVE TOOLS GRID (DARK CRIMSON GLASS CARDS)
+   3. SIX CORE ASSISTIVE TOOLS GRID (WARM CREAM & WHITE LUXURY CARDS)
    ========================================================================== */
 .tools-grid-section {
   margin-top: 10px;
@@ -689,7 +684,7 @@ body.companion-mode::before {
   align-items: center;
   gap: 16px;
   background: var(--argus-panel-surface);
-  border: 1px solid rgba(255, 42, 47, 0.16);
+  border: 1px solid var(--argus-border);
   border-radius: 18px;
   padding: 16px 20px;
   text-decoration: none;
@@ -701,8 +696,8 @@ body.companion-mode::before {
 
 .tool-action-card:hover {
   transform: translateY(-2px);
-  background: rgba(34, 6, 11, 0.9);
-  border-color: rgba(255, 42, 47, 0.5);
+  background: #FFFDFB;
+  border-color: rgba(255, 107, 26, 0.45);
   box-shadow: var(--argus-shadow-card-hover);
 }
 
@@ -710,22 +705,20 @@ body.companion-mode::before {
   transform: translateY(0);
 }
 
-/* Tinted Obsidian Icon Frame */
+/* Tinted Light Pastel Icon Frame */
 .tool-icon-frame {
   width: 50px;
   height: 50px;
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  transition: transform 0.2s ease, border-color 0.2s ease;
+  transition: transform 0.2s ease;
 }
 
 .tool-action-card:hover .tool-icon-frame {
   transform: scale(1.05);
-  border-color: rgba(255, 122, 112, 0.35);
 }
 
 .tool-icon-frame svg {
@@ -733,7 +726,7 @@ body.companion-mode::before {
   height: 24px;
 }
 
-/* Themed Icon Colors for 6 Tools */
+/* Themed Colors for 6 Tools */
 .card-theme-green .tool-icon-frame {
   background: var(--tool-green-bg);
   color: var(--tool-green-fg);
@@ -796,7 +789,7 @@ body.companion-mode::before {
 
 /* Chevron */
 .tool-chevron {
-  color: var(--argus-text-muted);
+  color: #9E9489;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -806,7 +799,7 @@ body.companion-mode::before {
 
 .tool-action-card:hover .tool-chevron {
   transform: translateX(3px);
-  color: var(--argus-red);
+  color: var(--argus-orange);
 }
 
 /* ==========================================================================
@@ -857,8 +850,8 @@ body.companion-mode::before {
 }
 
 .footer-link-btn:hover {
-  color: var(--argus-pearl-red);
-  background: rgba(255, 42, 47, 0.1);
+  color: var(--argus-orange-deep);
+  background: var(--argus-surface-hover);
 }
 
 .footer-caret {
@@ -893,7 +886,7 @@ body.companion-mode::before {
 
 @media (max-width: 768px) {
   body.companion-mode {
-    background-color: #050001;
+    background-color: #FAF7F2;
     padding: 0;
   }
 
@@ -904,7 +897,6 @@ body.companion-mode::before {
     box-shadow: none;
     padding: 16px 18px 24px 18px;
     min-height: 100vh;
-    backdrop-filter: none;
     background: transparent;
   }
 
@@ -940,7 +932,7 @@ body.companion-mode::before {
     height: 22px;
   }
 
-  /* Round Crimson SOS Button on Mobile */
+  /* Round Red SOS Button on Mobile */
   .btn-companion-sos-header {
     width: 38px;
     height: 38px;
