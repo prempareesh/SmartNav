@@ -28,9 +28,9 @@ const ALLOWED_POSITIONS = new Set(['ahead', 'left', 'right', 'center', 'unknown'
 const ALLOWED_STATUSES = new Set(['observed', 'not_detected', 'uncertain', 'unavailable']);
 
 const DEFAULT_BUDGET = {
-    overallTimeoutMs: 8800,
-    nvidiaPrimaryTimeoutMs: 7200,
-    fallbackMaxTimeoutMs: 4000,
+    overallTimeoutMs: 9200,
+    nvidiaPrimaryTimeoutMs: 6200,
+    fallbackMaxTimeoutMs: 2900,
     minRemainingMs: 1200
 };
 
@@ -121,10 +121,13 @@ function buildStaircasePrompt(lang = 'en') {
 
     return [
         'You are the vision analyzer for SmartNav Staircase Detection assisting a blind user.',
-        'Analyze ONLY what is visibly present in the supplied camera frame regarding staircases, steps, or stair flights.',
+        'Analyze ONLY what is visibly present in the main walking path of the supplied camera frame regarding staircases, steps, or stair flights.',
         'Do NOT claim exact distance in meters, exact step height, or whether the route is safe to walk.',
+        'How to judge staircase direction accurately from camera perspective:',
+        '- "upstairs": the viewer is looking UP a flight of steps ascending away (vertical step risers face toward the camera, steps climb upward in the frame).',
+        '- "downstairs": the viewer is near the TOP looking DOWN over step treads/edges descending away toward a lower floor or landing.',
+        '- "unknown": side angle, flat landing, mixed opposing flights without clear primary path direction, or unclear view.',
         'If the image is very dark, blurry, blank, glared, partially blocked, or lacks clear visual evidence, set "image_clear": false and "status": "uncertain".',
-        'Set "direction" to "upstairs" ONLY when you can clearly see steps ascending away from the camera, or "downstairs" ONLY when you can clearly see steps descending away from the camera; otherwise use "unknown".',
         langInstruction,
         'Respond strictly with a single valid JSON object matching this exact schema (no markdown, no extra text):',
         '{"stairs_detected":boolean,"direction":"upstairs"|"downstairs"|"unknown","position":"ahead"|"left"|"right"|"center"|"unknown","image_clear":boolean,"status":"observed"|"not_detected"|"uncertain","observation":"one concise sentence"}'

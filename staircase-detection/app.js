@@ -17,12 +17,13 @@
     const voiceGuidance = document.getElementById('voice-guidance');
 
     const ANALYZE_ENDPOINT = '/api/staircase/analyze';
-    const REQUEST_TIMEOUT_MS = 11000;
+    const REQUEST_TIMEOUT_MS = 15000;
     const POLL_DELAY_MS = 1800;
     const ERROR_RETRY_DELAY_MS = 3200;
 
     const UI_TEXT = {
         en: {
+            placeholder_idle: 'Start detection to open the camera preview and check for stairs.',
             off: 'Staircase Detection is off.',
             waiting_cam: 'Waiting for camera permission...',
             active_checking: 'Camera active. Analyzing view for staircases...',
@@ -50,6 +51,7 @@
             started_voice: 'Staircase detection started. Analyzing your view.'
         },
         te: {
+            placeholder_idle: 'కెమెరా ప్రివ్యూ తెరచి మెట్లను తనిఖీ చేయడానికి గుర్తింపును ప్రారంభించండి.',
             off: 'మెట్ల గుర్తింపు ఆఫ్‌లో ఉంది.',
             waiting_cam: 'కెమెరా అనుమతి కోసం వేచి ఉంది...',
             active_checking: 'కెమెరా సిద్ధంగా ఉంది. మెట్ల కోసం పరిశీలిస్తోంది...',
@@ -77,6 +79,7 @@
             started_voice: 'మెట్ల గుర్తింపు ప్రారంభమైంది. దృశ్యాన్ని పరిశీలిస్తున్నాను.'
         },
         hi: {
+            placeholder_idle: 'कैमरा प्रीव्यू खोलने और सीढ़ियों की जांच करने के लिए पहचान शुरू करें।',
             off: 'सीढ़ी पहचान बंद है।',
             waiting_cam: 'कैमरा अनुमति की प्रतीक्षा है...',
             active_checking: 'कैमरा चालू है। सीढ़ियों की जांच की जा रही है...',
@@ -124,6 +127,7 @@
     let isHealthy = false;
     let hasResponse = false;
     let cameraErrorMessage = '';
+    let apiErrorMessage = '';
     let requestInFlight = false;
     let activeRequestToken = null;
     let requestController = null;
@@ -160,7 +164,9 @@
         const targetLang = langOverride || activeLanguage || 'en';
         const bcp47 = targetLang === 'te' ? 'te-IN' : targetLang === 'hi' ? 'hi-IN' : 'en-IN';
         try {
-            window.speechSynthesis.cancel();
+            if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+                window.speechSynthesis.cancel();
+            }
             const utterance = new SpeechSynthesisUtterance(clean);
             utterance.lang = bcp47;
             utterance.rate = 0.98;
@@ -199,7 +205,7 @@
         } else if (isActive && isHealthy) {
             healthEl.textContent = 'NVIDIA Vision active. Multi-frame confirmation guards spoken alerts.';
         } else if (isActive && hasResponse) {
-            healthEl.textContent = t('unavailable');
+            healthEl.textContent = apiErrorMessage || t('unavailable');
         } else if (isStarting) {
             healthEl.textContent = t('waiting_cam');
         } else if (cameraSession.isPending) {
@@ -230,14 +236,16 @@
     }
 
     function drawFrame() {
-        if (!isActive || !video.videoWidth || !video.videoHeight) return;
-        if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
-            stage.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+        if (!isActive) return;
+        if (video.videoWidth && video.videoHeight) {
+            if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                stage.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+            }
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            drawOverlayHud();
         }
-        context.drawImage(video, 0, 0, canvas.width, canvas.height);
-        drawOverlayHud();
         renderFrame = requestAnimationFrame(drawFrame);
     }
 
@@ -247,12 +255,13 @@
             throw new Error('Camera frame is not ready.');
         }
         if (!captureCanvas) captureCanvas = document.createElement('canvas');
-        const targetW = Math.min(640, video.videoWidth);
+        const targetW = Math.min(448, video.videoWidth);
         const targetH = Math.max(1, Math.round(targetW * video.videoHeight / video.videoWidth));
         captureCanvas.width = targetW;
         captureCanvas.height = targetH;
-        captureCanvas.getContext('2d', { alpha: false }).drawImage(video, 0, 0, targetW, targetH);
-        const dataUrl = captureCanvas.toDataURL('image/jpeg', 0.78);
+        const captureCtx = captureCanvas.getContext('2d', { alpha: false }) || captureCanvas.getContext('2d');
+        captureCtx.drawImage(video, 0, 0, targetW, targetH);
+        const dataUrl = captureCanvas.toDataURL('image/jpeg', 0.7);
         if (!dataUrl || !dataUrl.startsWith('data:image/')) {
             throw new Error('Could not encode JPEG camera frame.');
         }
@@ -272,9 +281,12 @@
         }
         return new Promise((resolve, reject) => {
             let timer;
+            let poll;
+            const readyEvents = ['loadedmetadata', 'loadeddata', 'canplay', 'playing', 'resize'];
             const cleanup = () => {
                 clearTimeout(timer);
-                video.removeEventListener('loadeddata', checkReady);
+                clearInterval(poll);
+                readyEvents.forEach((ev) => video.removeEventListener(ev, checkReady));
                 video.removeEventListener('error', handleError);
             };
             const checkReady = () => {
@@ -287,8 +299,9 @@
                 cleanup();
                 reject(new Error('Camera stream failed before producing a frame.'));
             };
-            video.addEventListener('loadeddata', checkReady);
+            readyEvents.forEach((ev) => video.addEventListener(ev, checkReady));
             video.addEventListener('error', handleError);
+            poll = setInterval(checkReady, 100);
             timer = setTimeout(() => {
                 cleanup();
                 reject(new Error('Camera stream did not produce a frame in time.'));
@@ -318,6 +331,7 @@
     function renderResult(payload) {
         isHealthy = true;
         hasResponse = true;
+        apiErrorMessage = '';
 
         const dirText = formatDirectionReadout(payload);
         directionEl.textContent = dirText;
@@ -400,6 +414,9 @@
             if (!isActive || currentGeneration !== generation) return;
             isHealthy = false;
             hasResponse = true;
+            apiErrorMessage = (error && error.name === 'AbortError')
+                ? 'Staircase vision request timed out. Retrying...'
+                : ((error && error.message) || t('unavailable'));
             latestOverlay = null;
             setStatus(t('unavailable'));
             directionEl.textContent = t('dir_unknown');
@@ -445,6 +462,7 @@
         isHealthy = false;
         hasResponse = false;
         cameraErrorMessage = '';
+        apiErrorMessage = '';
         latestOverlay = null;
         const startGeneration = ++generation;
         if (!decision) decision = new window.StaircaseDecision({ lang: activeLanguage });
@@ -467,7 +485,11 @@
             }
             stream = cameraStream;
             video.srcObject = stream;
-            await video.play();
+            try {
+                await video.play();
+            } catch (playErr) {
+                if (!playErr || playErr.name !== 'AbortError') throw playErr;
+            }
             await waitForVideoFrame(5000);
             if (!isStarting || startGeneration !== generation) {
                 cameraSession.stop();
@@ -512,7 +534,7 @@
         renderFrame = null;
         context.clearRect(0, 0, canvas.width, canvas.height);
         placeholder.hidden = false;
-        placeholder.textContent = 'Start detection to open the camera preview and check for stairs.';
+        placeholder.textContent = t('placeholder_idle');
     }
 
     function stopDetection({ shouldSpeak = true } = {}) {
@@ -532,6 +554,7 @@
         isHealthy = false;
         hasResponse = false;
         cameraErrorMessage = '';
+        apiErrorMessage = '';
         setLoading(false);
         setStatus(wasWaiting ? t('canceled') : t('off'));
         directionEl.textContent = t('dir_waiting');
