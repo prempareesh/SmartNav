@@ -1056,4 +1056,95 @@ describe('SmartNav Master Upgrade Regression Suite', () => {
     assert.ok(readRel('Night-Vision/style.css').includes('#faf7f2'));
     assert.ok(readRel('queue-detection/style.css').includes('#faf7f2') && readRel('queue-detection/style.css').includes('#FF6B1A'));
   });
+
+  test('15. Intro stays completed per tab via sessionStorage and Queue Detector ignores TTS echo / casual single words', () => {
+    // 1. Per-tab sessionStorage intro completion lock
+    const tabSession = createStorageMock();
+    const docStub = {
+      documentElement: { classList: { add: () => {}, remove: () => {}, contains: () => false } },
+      body: { classList: { add: () => {}, remove: () => {}, contains: () => false } },
+      getElementById: (id) => (id === 'argus-intro-stage'
+        ? { classList: { add: () => {}, remove: () => {} }, setAttribute: () => {}, removeAttribute: () => {}, style: {} }
+        : { style: {}, addEventListener: () => {}, querySelectorAll: () => [] }),
+      querySelector: () => ({ style: {}, classList: { add: () => {}, remove: () => {} } }),
+      addEventListener: () => {},
+      hidden: false
+    };
+    const firstVisitWin = {
+      sessionStorage: tabSession,
+      location: { search: '', hash: '' },
+      matchMedia: () => ({ matches: false }),
+      dispatchEvent: () => {},
+      CustomEvent: function (t) { this.type = t; },
+      requestAnimationFrame: () => 1,
+      cancelAnimationFrame: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    };
+    const introFirst = new ArgusIntroController({ document: docStub, window: firstVisitWin });
+    assert.equal(introFirst.init(), true);
+    assert.equal(introFirst.completed, false, 'Fresh tab must start intro once');
+    introFirst._finishToDashboard({ skipped: false });
+    assert.equal(tabSession.getItem('argus_intro_completed'), '1');
+    introFirst.destroy();
+
+    // Navigating back to index.html in the same tab bypasses intro automatically
+    const returnVisit = new ArgusIntroController({ document: docStub, window: firstVisitWin });
+    assert.equal(returnVisit.init(), true);
+    assert.equal(returnVisit.completed, true, 'Returning within same tab must not replay intro');
+
+    // Fresh tab sessionStorage starts empty and replays intro once
+    const freshTab = new ArgusIntroController({
+      document: docStub,
+      window: { ...firstVisitWin, sessionStorage: createStorageMock() }
+    });
+    assert.equal(freshTab.init(), true);
+    assert.equal(freshTab.completed, false);
+    freshTab.destroy();
+
+    // 2. Queue Detector voice listener ignores TTS speaking, interim, low-confidence & single ambient words
+    const qHtml = fs.readFileSync(path.join(__dirname, '../queue-detection/index.html'), 'utf8');
+    const scriptMatches = [...qHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    const inlineCode = scriptMatches[scriptMatches.length - 1][1];
+    let navTarget = '';
+    const synthMock = { speaking: true, pending: false, getVoices: () => [{ name: 'Ravi', lang: 'en-IN' }] };
+    class RecSpy {
+      constructor() { RecSpy.latest = this; }
+      start() {}
+      abort() {}
+    }
+    const qWin = {
+      SpeechRecognition: RecSpy,
+      localStorage: createStorageMock({ argus_language_preference: 'en' }),
+      speechSynthesis: synthMock,
+      location: { get href() { return navTarget; }, set href(v) { navTarget = v; } },
+      addEventListener: () => {}
+    };
+    const prevWin = global.window;
+    global.window = qWin;
+    delete require.cache[require.resolve('../assets/js/argus-shared.js')];
+    qWin.ArgusShared = require('../assets/js/argus-shared.js');
+    try {
+      new Function('window', 'document', inlineCode)(qWin, { hidden: false });
+
+      // While TTS is speaking, even "go back" is ignored
+      RecSpy.latest.onresult({ results: [[{ transcript: 'go back', confidence: 0.95 }]] });
+      assert.equal(navTarget, '');
+
+      // When quiet, interim results, low confidence, and casual single words ("return", "exit") do not hijack
+      synthMock.speaking = false;
+      const interim = [{ transcript: 'go back', confidence: 0.95 }];
+      interim.isFinal = false;
+      RecSpy.latest.onresult({ results: [interim] });
+      RecSpy.latest.onresult({ results: [[{ transcript: 'go back', confidence: 0.4 }]] });
+      RecSpy.latest.onresult({ results: [[{ transcript: 'please return near the exit', confidence: 0.95 }]] });
+      assert.equal(navTarget, '');
+
+      // Explicit multi-word exit command still navigates back cleanly
+      RecSpy.latest.onresult({ results: [[{ transcript: 'go back', confidence: 0.95 }]] });
+      assert.equal(navTarget, '../index.html');
+    } finally {
+      global.window = prevWin;
+    }
+  });
 });

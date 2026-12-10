@@ -194,6 +194,11 @@
     }
 
     _shouldBypassIntro() {
+      try {
+        if (this.win && this.win.sessionStorage && this.win.sessionStorage.getItem('argus_intro_completed') === '1') {
+          return true;
+        }
+      } catch (_) {}
       if (this.win && this.win.location) {
         const search = String(this.win.location.search || '');
         const hash = String(this.win.location.hash || '');
@@ -395,6 +400,12 @@
     }
 
     replay() {
+      try {
+        if (this.win && this.win.sessionStorage) {
+          this.win.sessionStorage.removeItem('argus_intro_completed');
+        }
+      } catch (_) {}
+      this._introCompleteDispatched = false;
       this._setStageActive();
       this._pauseRobotForIntro();
       if (this.win && typeof this.win.scrollTo === 'function') {
@@ -427,6 +438,11 @@
     _finishToDashboard(detail = {}) {
       this.completed = true;
       this._stopLoop();
+      try {
+        if (this.win && this.win.sessionStorage) {
+          this.win.sessionStorage.setItem('argus_intro_completed', '1');
+        }
+      } catch (_) {}
 
       if (this.doc) {
         this.doc.documentElement.classList.remove('intro-active');
