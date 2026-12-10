@@ -388,79 +388,96 @@
         }
     }
 
-    function getSavedEmergencyContact() {
-        let legacyContact = null;
-        try {
-            const raw = safeStorageGet('argus_emergency_contact');
-            if (raw) {
-                legacyContact = JSON.parse(raw);
-            }
-        } catch (e) {}
-
+    function _resolveStoredEscalationData() {
         const profile = getSavedUserProfile();
-        const profileContacts = (profile && Array.isArray(profile.emergencyContacts)) ? profile.emergencyContacts : [];
+        const rawProfileContacts = (profile && Array.isArray(profile.emergencyContacts))
+            ? profile.emergencyContacts
+            : [];
+        const validProfileContacts = rawProfileContacts
+            .filter((item) => item && typeof item === 'object')
+            .map((item, idx) => ({
+                name: (typeof item.name === 'string' && item.name.trim()) ? item.name.trim() : `Emergency Contact ${idx + 1}`,
+                phone: normalizePhoneE164(item.phone),
+                relation: (typeof item.relation === 'string' && item.relation.trim()) ? item.relation.trim() : 'Emergency Contact',
+                isTestMode: Boolean(item.isTestMode)
+            }))
+            .filter((item) => Boolean(item.phone));
 
-        const rawPhone1 = (legacyContact && legacyContact.phone) || (profileContacts[0] && profileContacts[0].phone) || '';
-        const normPhone1 = normalizePhoneE164(rawPhone1);
-        if (!normPhone1) return null;
-
-        const rawPhone2 =
-            (legacyContact && (legacyContact.phone2 || legacyContact.contact2)) ||
-            (profileContacts[1] && profileContacts[1].phone) ||
-            '';
-        const normPhone2 = normalizePhoneE164(rawPhone2);
-
-        return {
-            name: (legacyContact && legacyContact.name) || (profileContacts[0] && profileContacts[0].name) || 'Emergency Contact 1',
-            phone: normPhone1,
-            phone2: normPhone2,
-            relation: (legacyContact && legacyContact.relation) || (profileContacts[0] && profileContacts[0].relation) || 'Emergency Contact',
-            isTestMode: Boolean(legacyContact ? legacyContact.isTestMode === true : (profileContacts[0] && profileContacts[0].isTestMode === true))
-        };
-    }
-
-    function getSOSEscalationContext() {
-        const profile = getSavedUserProfile();
-        const profileContacts = (profile && Array.isArray(profile.emergencyContacts)) ? profile.emergencyContacts : [];
         let legacyContact = null;
         try {
             const raw = safeStorageGet('argus_emergency_contact');
             if (raw) legacyContact = JSON.parse(raw);
         } catch (e) {}
 
+        const legacyPhone1 = normalizePhoneE164(legacyContact && (legacyContact.phone || legacyContact.contact1 || ''));
+        const legacyPhone2 = normalizePhoneE164(legacyContact && (legacyContact.phone2 || legacyContact.contact2 || ''));
+        const legacyPhones = [legacyPhone1, legacyPhone2].filter((p, idx, arr) => Boolean(p) && arr.indexOf(p) === idx);
+
+        const legacyTs = Number(legacyContact && legacyContact.updatedAt) || 0;
+        const profileTs = (profile && profile.updatedAt) ? (Date.parse(profile.updatedAt) || 0) : 0;
+        const preferProfile = validProfileContacts.length > 0 && (profileTs >= legacyTs || legacyPhones.length === 0);
+
         const userName = (profile && typeof profile.displayName === 'string' && profile.displayName.trim())
             ? profile.displayName.trim()
             : null;
 
-        const contact1 = normalizePhoneE164(
-            (profileContacts[0] && profileContacts[0].phone) ||
-            (legacyContact && legacyContact.phone) ||
-            ''
-        );
+        let contact1 = '';
+        let contact2 = '';
+        let contactName = 'Emergency Contact';
+        let relation = 'Emergency Contact';
+        let isTestMode = false;
 
-        const contact2 = normalizePhoneE164(
-            (profileContacts[1] && profileContacts[1].phone) ||
-            (legacyContact && (legacyContact.phone2 || legacyContact.contact2)) ||
-            ''
-        );
-
-        const displayContactName =
-            (profileContacts[0] && profileContacts[0].name) ||
-            (legacyContact && legacyContact.name) ||
-            'Emergency Contact';
-
-        const isTestMode = Boolean(
-            legacyContact
-                ? legacyContact.isTestMode === true
-                : (profileContacts[0] && profileContacts[0].isTestMode === true)
-        );
+        if (preferProfile) {
+            contact1 = validProfileContacts[0].phone;
+            contact2 = (validProfileContacts[1] && validProfileContacts[1].phone) || '';
+            if (!contact2 && !legacyTs && legacyPhones.length > 0) {
+                contact2 = legacyPhones.find((p) => p !== contact1) || '';
+            }
+            contactName = validProfileContacts[0].name || (legacyContact && legacyContact.name) || 'Emergency Contact 1';
+            relation = validProfileContacts[0].relation || (legacyContact && legacyContact.relation) || 'Emergency Contact';
+            isTestMode = Boolean(validProfileContacts[0].isTestMode);
+        } else if (legacyPhones.length > 0) {
+            contact1 = legacyPhones[0];
+            contact2 = legacyPhones[1] || '';
+            if (!contact2 && !legacyTs && validProfileContacts.length > 0) {
+                const extra = validProfileContacts.find((c) => c.phone !== contact1);
+                if (extra) contact2 = extra.phone;
+            }
+            contactName = (legacyContact && legacyContact.name) || (validProfileContacts[0] && validProfileContacts[0].name) || 'Emergency Contact 1';
+            relation = (legacyContact && legacyContact.relation) || (validProfileContacts[0] && validProfileContacts[0].relation) || 'Emergency Contact';
+            isTestMode = Boolean(legacyContact && legacyContact.isTestMode === true);
+        }
 
         return {
             user_name: userName,
-            contact_1: contact1,
-            contact_2: contact2,
-            contactName: displayContactName,
+            contact_1: contact1 || '',
+            contact_2: (contact2 && contact2 !== contact1) ? contact2 : '',
+            contactName,
+            relation,
             isTestMode
+        };
+    }
+
+    function getSavedEmergencyContact() {
+        const resolved = _resolveStoredEscalationData();
+        if (!resolved.contact_1) return null;
+        return {
+            name: resolved.contactName,
+            phone: resolved.contact_1,
+            phone2: resolved.contact_2 || '',
+            relation: resolved.relation,
+            isTestMode: resolved.isTestMode
+        };
+    }
+
+    function getSOSEscalationContext() {
+        const resolved = _resolveStoredEscalationData();
+        return {
+            user_name: resolved.user_name,
+            contact_1: resolved.contact_1,
+            contact_2: resolved.contact_2,
+            contactName: resolved.contactName,
+            isTestMode: resolved.isTestMode
         };
     }
 
@@ -650,22 +667,25 @@
             }
         }
 
-        const contactObj = { name, phone, phone2, relation, isTestMode };
+        const contactObj = { name, phone, phone2, relation, isTestMode, updatedAt: Date.now() };
         safeStorageSet('argus_emergency_contact', JSON.stringify(contactObj));
 
-        // Synchronize with saved user profile contacts cleanly if profile exists
+        // Synchronize with saved user profile contacts cleanly (or create profile entry so contacts persist across both)
         try {
-            const profile = getSavedUserProfile();
-            if (profile) {
-                const updated = Array.isArray(profile.emergencyContacts) ? profile.emergencyContacts.slice() : [];
-                updated[0] = { name, phone, relation: relation || 'Emergency Contact 1', isTestMode };
-                if (phone2) {
-                    updated[1] = { name: (updated[1] && updated[1].name) || 'Emergency Contact 2', phone: phone2, relation: 'Emergency Contact 2', isTestMode };
-                } else if (updated.length > 1) {
-                    updated.splice(1, 1);
-                }
-                profile.emergencyContacts = updated;
-                safeStorageSet('argus_user_profile', JSON.stringify(profile));
+            const existingProfile = getSavedUserProfile();
+            const updated = (existingProfile && Array.isArray(existingProfile.emergencyContacts))
+                ? existingProfile.emergencyContacts.slice()
+                : [];
+            updated[0] = { name, phone, relation: relation || 'Emergency Contact 1', isTestMode };
+            if (phone2) {
+                updated[1] = { name: (updated[1] && updated[1].name) || 'Emergency Contact 2', phone: phone2, relation: 'Emergency Contact 2', isTestMode };
+            } else if (updated.length > 1) {
+                updated.splice(1, 1);
+            }
+            if (existingProfile) {
+                existingProfile.emergencyContacts = updated;
+                existingProfile.updatedAt = new Date().toISOString();
+                safeStorageSet('argus_user_profile', JSON.stringify(existingProfile));
             }
         } catch (e) {}
 
@@ -780,9 +800,16 @@
         const primary = normalizePhoneE164(input.contact1) || null;
         const secondary = normalizePhoneE164(input.contact2) || null;
         const locObj = buildLocationPayload(input.lat, input.lng, input.accuracy, input.locationAvailability);
+        const flatLocation = (locObj.availability !== 'unavailable' && locObj.latitude !== null && locObj.longitude !== null)
+            ? `${locObj.latitude},${locObj.longitude}`
+            : 'unavailable';
         const lang = (input.language === 'te' || input.language === 'hi' || input.language === 'en') ? input.language : 'en';
 
         return {
+            user_name: userName,
+            location: flatLocation,
+            contact_1: primary,
+            contact_2: secondary,
             event_id: input.eventId || generateEventId(),
             event_type: 'EMERGENCY_SOS',
             source: 'SmartNav',
@@ -797,7 +824,7 @@
                 primary,
                 secondary
             },
-            location: locObj,
+            location_details: locObj,
             language: lang
         };
     }
@@ -1163,7 +1190,10 @@
 
             if (sendResult.ok) {
                 activePendingContext = null;
-                const noLocation = sendResult.payload && sendResult.payload.location && sendResult.payload.location.availability === 'unavailable';
+                const noLocation = Boolean(
+                    (sendResult.payload && sendResult.payload.location_details && sendResult.payload.location_details.availability === 'unavailable') ||
+                    (sendResult.payload && sendResult.payload.location === 'unavailable')
+                );
                 const isDelivered = sendResult.deliveryState === 'delivered';
 
                 let titleText = isDelivered ? '✓ EMERGENCY DELIVERED' : '✓ SOS RECEIVED BY AUTOMATION';
@@ -1272,11 +1302,37 @@
     }
 
     function triggerSafeTestSOS(options = {}) {
-        return triggerEmergencySOS(Object.assign({}, options, {
+        const mergedOpts = Object.assign({}, options, {
             triggerMethod: options.triggerMethod || 'test',
             testMode: true,
             allowMissingContacts: true
-        }));
+        });
+
+        // If triggered directly from the Setup modal after filling inputs, read & persist those contacts cleanly
+        const setupView = getEl('sos-setup-view');
+        const rawName = (getEl('sos-input-name')?.value || '').trim();
+        const rawPhone1 = (getEl('sos-input-phone')?.value || '').trim();
+        const rawPhone2 = (getEl('sos-input-phone-2')?.value || '').trim();
+        if (setupView && setupView.style && setupView.style.display !== 'none' && (rawPhone1 || rawPhone2)) {
+            const p1 = normalizePhoneE164(rawPhone1);
+            const p2 = normalizePhoneE164(rawPhone2);
+            if (p1 && mergedOpts.contact1 === undefined) mergedOpts.contact1 = p1;
+            if (p2 && mergedOpts.contact2 === undefined) mergedOpts.contact2 = p2;
+            if (p1) {
+                const relation = (getEl('sos-input-relation')?.value || '').trim();
+                const contactObj = {
+                    name: rawName || 'Emergency Contact 1',
+                    phone: p1,
+                    phone2: p2 || '',
+                    relation,
+                    isTestMode: Boolean(getEl('sos-input-test-mode')?.checked),
+                    updatedAt: Date.now()
+                };
+                safeStorageSet('argus_emergency_contact', JSON.stringify(contactObj));
+            }
+        }
+
+        return triggerEmergencySOS(mergedOpts);
     }
 
     function openProfileModalSafe() {
