@@ -209,12 +209,16 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
         assert.equal(parsedBody.trigger_phrase, 'Hey Argus, help');
         assert.ok(!Number.isNaN(Date.parse(parsedBody.timestamp)));
         assert.equal(parsedBody.test_mode, false);
+        assert.equal(parsedBody.user_name, 'Ravi');
+        assert.equal(parsedBody.location, '14.1466,79.8506');
+        assert.equal(parsedBody.contact_1, '+916304982511');
+        assert.equal(parsedBody.contact_2, '+919701637711');
         assert.deepEqual(parsedBody.user, { name: 'Ravi' });
         assert.deepEqual(parsedBody.emergency_contacts, {
             primary: '+916304982511',
             secondary: '+919701637711'
         });
-        assert.deepEqual(parsedBody.location, {
+        assert.deepEqual(parsedBody.location_details, {
             latitude: 14.1466,
             longitude: 79.8506,
             accuracy_meters: 12,
@@ -397,12 +401,16 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
 
             const sent = await controller.triggerEmergencySOS({ immediate: true, triggerMethod: 'manual' });
             assert.equal(sent, true);
+            assert.equal(postedBody.user_name, 'Ravi Kumar');
+            assert.equal(postedBody.contact_1, '+916304982511');
+            assert.equal(postedBody.contact_2, '+919701637711');
+            assert.equal(postedBody.location, '14.4,79.9');
             assert.equal(postedBody.user.name, 'Ravi Kumar');
             assert.equal(postedBody.emergency_contacts.primary, '+916304982511');
             assert.equal(postedBody.emergency_contacts.secondary, '+919701637711');
-            assert.equal(postedBody.location.latitude, 14.4);
-            assert.equal(postedBody.location.longitude, 79.9);
-            assert.equal(postedBody.location.availability, 'live');
+            assert.equal(postedBody.location_details.latitude, 14.4);
+            assert.equal(postedBody.location_details.longitude, 79.9);
+            assert.equal(postedBody.location_details.availability, 'live');
             assert.equal(postedBody.test_mode, false);
 
             const combinedLogs = loggedMessages.join('\n');
@@ -680,6 +688,10 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
             assert.equal(receivedPayloads[0].body.trigger_method, 'voice');
             assert.equal(receivedPayloads[0].body.trigger_phrase, 'Hey Argus, help');
             assert.equal(receivedPayloads[0].body.test_mode, true);
+            assert.equal(receivedPayloads[0].body.user_name, 'Prem');
+            assert.equal(receivedPayloads[0].body.contact_1, '+916304982511');
+            assert.equal(receivedPayloads[0].body.contact_2, '+919701637711');
+            assert.equal(receivedPayloads[0].body.location, '14.1466,79.8506');
             assert.equal(receivedPayloads[0].body.user.name, 'Prem');
             assert.equal(receivedPayloads[0].body.emergency_contacts.primary, '+916304982511');
             assert.equal(receivedPayloads[0].body.emergency_contacts.secondary, '+919701637711');
@@ -687,5 +699,125 @@ test('SOS UI Controller (assets/js/sos-controller.js)', async (t) => {
         } finally {
             await new Promise((resolve) => server.close(resolve));
         }
+    });
+
+    await t.test('17. Saving both contacts via SOS Setup or Safe Test reads & forwards both contact_1 and contact_2 cleanly to n8n', async () => {
+        const sentBodies = [];
+        const { controller, elements, storage } = setupMockDOM({
+            hasGeo: true,
+            fetchImpl: async (_url, opts) => {
+                sentBodies.push(JSON.parse(opts.body));
+                return { ok: true, status: 200, text: async () => JSON.stringify({ success: true }) };
+            }
+        });
+
+        // Open setup form, type BOTH contacts, and click Safe Test POST directly
+        controller.openContactSetupModal(false);
+        elements.get('sos-input-name').value = 'Family Contact';
+        elements.get('sos-input-phone').value = '+91 63049 82511';
+        elements.get('sos-input-phone-2').value = '97016 37711';
+        elements.get('sos-input-test-mode').checked = false;
+
+        const testOk = await controller.triggerSafeTestSOS({ immediate: true });
+        assert.equal(testOk, true);
+        assert.equal(sentBodies.length, 1);
+        assert.equal(sentBodies[0].contact_1, '+916304982511');
+        assert.equal(sentBodies[0].contact_2, '+919701637711');
+        assert.equal(sentBodies[0].location, '14.4,79.9');
+
+        // Re-verify Save Emergency Contact stores both and triggers live (test_mode=false) when checkbox unchecked
+        elements.get('sos-input-test-mode').checked = false;
+        assert.equal(controller.handleSaveContact(), true);
+        controller.cancelSOS(false);
+        const savedCtx = controller.getSOSEscalationContext();
+        assert.equal(savedCtx.contact_1, '+916304982511');
+        assert.equal(savedCtx.contact_2, '+919701637711');
+        assert.equal(savedCtx.isTestMode, false);
+
+        // Even if profile is updated later with newer timestamp, newer profile contacts win
+        storage.set('argus_user_profile', JSON.stringify({
+            displayName: 'Prem',
+            updatedAt: new Date(Date.now() + 60000).toISOString(),
+            emergencyContacts: [
+                { name: 'Mom', phone: '+919876543210', isTestMode: false },
+                { name: 'Dad', phone: '+919123456780', isTestMode: false }
+            ]
+        }));
+        const okLive = await controller.triggerEmergencySOS({ immediate: true });
+        assert.equal(okLive, true);
+        assert.equal(sentBodies.length, 2);
+        assert.equal(sentBodies[1].user_name, 'Prem');
+        assert.equal(sentBodies[1].contact_1, '+919876543210');
+        assert.equal(sentBodies[1].contact_2, '+919123456780');
+        assert.equal(sentBodies[1].test_mode, false);
+    });
+
+    await t.test('18. Never drops startup survey contacts on sparse holes, name-only slots, or same-ms storage timestamps', async () => {
+        const sentBodies = [];
+        const { controller, storage } = setupMockDOM({
+            hasGeo: true,
+            fetchImpl: async (_url, opts) => {
+                sentBodies.push(JSON.parse(opts.body));
+                return { ok: true, status: 200, text: async () => JSON.stringify({ success: true }) };
+            }
+        });
+
+        // Case A: Sparse array [null, contact] from older profile state
+        const nowMs = Date.now();
+        storage.set('argus_user_profile', JSON.stringify({
+            displayName: 'Ravi',
+            updatedAt: new Date(nowMs).toISOString(),
+            emergencyContacts: [
+                null,
+                { name: 'Second Only', phone: '97016 37711', isTestMode: false }
+            ]
+        }));
+        const sparseCtx = controller.getSOSEscalationContext();
+        assert.equal(sparseCtx.contact_1, '+919701637711');
+        assert.equal(sparseCtx.contact_2, '');
+
+        // Case B: Contact 1 has name only without phone while Contact 2 has valid phone
+        storage.set('argus_user_profile', JSON.stringify({
+            displayName: 'Ravi',
+            updatedAt: new Date(nowMs + 1000).toISOString(),
+            emergencyContacts: [
+                { name: 'Incomplete', phone: '', isTestMode: false },
+                { name: 'Guardian Two', phone: '63049 82511', isTestMode: false }
+            ]
+        }));
+        const savedC = controller.getSavedEmergencyContact();
+        assert.ok(savedC, 'Saved contact must resolve to valid phone entry');
+        assert.equal(savedC.phone, '+916304982511');
+
+        // Case C: Exact same millisecond updatedAt across argus_user_profile and argus_emergency_contact prefers complete profile contacts
+        const sameIso = new Date(nowMs + 2000).toISOString();
+        const sameMs = Date.parse(sameIso);
+        storage.set('argus_emergency_contact', JSON.stringify({
+            name: 'Old Single',
+            phone: '+916304982511',
+            phone2: '',
+            updatedAt: sameMs
+        }));
+        storage.set('argus_user_profile', JSON.stringify({
+            displayName: 'Ravi',
+            updatedAt: sameIso,
+            emergencyContacts: [
+                { name: 'C1', phone: '63049 82511', isTestMode: false },
+                { name: 'C2', phone: '97016 37711', isTestMode: false }
+            ]
+        }));
+
+        const okVoice = await controller.triggerEmergencySOS({
+            triggerMethod: 'voice',
+            triggerPhrase: 'Hey Argus, help',
+            immediate: true
+        });
+        assert.equal(okVoice, true);
+        assert.equal(sentBodies.length, 1);
+        assert.equal(sentBodies[0].user_name, 'Ravi');
+        assert.equal(sentBodies[0].contact_1, '+916304982511');
+        assert.equal(sentBodies[0].contact_2, '+919701637711');
+        assert.equal(sentBodies[0].test_mode, false);
+        assert.equal(sentBodies[0].location, '14.4,79.9');
     });
 });

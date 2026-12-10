@@ -363,5 +363,184 @@ describe('4. DOM Integration & UI Controller', () => {
     assert.equal(saved.displayName, 'Dr. Prem Pareesh');
     assert.equal(saved.completed, true);
   });
+
+  test('saving both emergency contacts via manual profile settings normalizes phones and sets live isTestMode=false', () => {
+    const ui = env.windowMock.argusUI;
+    ui.openModal(true);
+
+    env.documentMock.getElementById('manual-input-name').value = 'Ravi';
+    env.documentMock.getElementById('manual-input-contact1-name').value = 'Contact One';
+    env.documentMock.getElementById('manual-input-contact1-phone').value = '63049 82511';
+    env.documentMock.getElementById('manual-input-contact2-name').value = 'Contact Two';
+    env.documentMock.getElementById('manual-input-contact2-phone').value = '97016 37711';
+
+    env.documentMock.getElementById('btn-save-manual').click();
+
+    const savedProfile = JSON.parse(env.mockStorage.getItem('argus_user_profile'));
+    assert.equal(savedProfile.emergencyContacts.length, 2);
+    assert.equal(savedProfile.emergencyContacts[0].phone, '+916304982511');
+    assert.equal(savedProfile.emergencyContacts[0].isTestMode, false);
+    assert.equal(savedProfile.emergencyContacts[1].phone, '+919701637711');
+    assert.equal(savedProfile.emergencyContacts[1].isTestMode, false);
+
+    const syncedSos = JSON.parse(env.mockStorage.getItem('argus_emergency_contact'));
+    assert.equal(syncedSos.phone, '+916304982511');
+    assert.equal(syncedSos.phone2, '+919701637711');
+    assert.equal(syncedSos.isTestMode, false);
+  });
+
+  test('startup manual survey -> SOS button & voice trigger forwards non-null user_name, contact_1, and contact_2 to n8n', async () => {
+    const sentPayloads = [];
+    const origNavigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const origFetch = global.fetch;
+
+    Object.defineProperty(globalThis, 'navigator', {
+      value: {
+        geolocation: {
+          getCurrentPosition: (ok) => ok({ coords: { latitude: 14.445, longitude: 79.994, accuracy: 12 } })
+        }
+      },
+      configurable: true,
+      writable: true
+    });
+
+    const mockFetch = async (_url, opts) => {
+      sentPayloads.push(JSON.parse(opts.body));
+      return { ok: true, status: 200, text: async () => JSON.stringify({ success: true, message: 'SOS event received' }) };
+    };
+    global.fetch = mockFetch;
+    env.windowMock.fetch = mockFetch;
+
+    try {
+      delete require.cache[require.resolve('../assets/js/sos-controller.js')];
+      const sosController = require('../assets/js/sos-controller.js');
+      sosController._resetCooldownForTests();
+
+      // Complete startup onboarding survey via Fill Manually
+      env.documentMock.getElementById('btn-fill-manually').click();
+      env.documentMock.getElementById('manual-input-name').value = 'Ravi';
+      env.documentMock.getElementById('manual-input-contact1-name').value = 'Contact One';
+      env.documentMock.getElementById('manual-input-contact1-phone').value = '63049 82511';
+      env.documentMock.getElementById('manual-input-contact2-name').value = 'Contact Two';
+      env.documentMock.getElementById('manual-input-contact2-phone').value = '097016-37711';
+      env.documentMock.getElementById('btn-save-manual').click();
+
+      // Voice trigger ("Hey Argus, help") opens countdown & dispatches both contacts cleanly
+      const ok = await sosController.triggerEmergencySOS({
+        triggerMethod: 'voice',
+        triggerPhrase: 'Hey Argus, help',
+        immediate: true
+      });
+      assert.equal(ok, true);
+      assert.equal(sentPayloads.length, 1);
+      assert.equal(sentPayloads[0].user_name, 'Ravi');
+      assert.equal(sentPayloads[0].contact_1, '+916304982511');
+      assert.equal(sentPayloads[0].contact_2, '+919701637711');
+      assert.equal(sentPayloads[0].location, '14.445,79.994');
+      assert.equal(sentPayloads[0].test_mode, false);
+    } finally {
+      if (origNavigatorDescriptor) {
+        Object.defineProperty(globalThis, 'navigator', origNavigatorDescriptor);
+      } else {
+        delete globalThis.navigator;
+      }
+      global.fetch = origFetch;
+    }
+  });
+
+  test('startup voice onboarding saves live E.164 contacts without sparse holes and forwards them to SOS', async () => {
+    const sentPayloads = [];
+    const origNavigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const origFetch = global.fetch;
+
+    Object.defineProperty(globalThis, 'navigator', {
+      value: {
+        geolocation: {
+          getCurrentPosition: (ok) => ok({ coords: { latitude: 14.1, longitude: 79.8, accuracy: 20 } })
+        }
+      },
+      configurable: true,
+      writable: true
+    });
+
+    const mockFetch = async (_url, opts) => {
+      sentPayloads.push(JSON.parse(opts.body));
+      return { ok: true, status: 200, text: async () => JSON.stringify({ success: true }) };
+    };
+    global.fetch = mockFetch;
+    env.windowMock.fetch = mockFetch;
+
+    try {
+      const ui = env.windowMock.argusUI;
+      const machine = ui.machine;
+
+      machine.startVoiceFlow();
+      machine.processSpokenInput('Priya');
+      machine.processSpokenInput('yes'); // save displayName
+      machine.processSpokenInput('skip'); // skip personal phone
+      machine.processSpokenInput('skip'); // skip address
+
+      // Emergency Contact 1 via spoken 10 digits
+      machine.processSpokenInput('Mom');
+      machine.processSpokenInput('six three zero four nine eight two five one one');
+      machine.processSpokenInput('yes');
+
+      // Emergency Contact 2 via spoken 10 digits
+      machine.processSpokenInput('yes');
+      machine.processSpokenInput('Dad');
+      machine.processSpokenInput('nine seven zero one six three seven seven one one');
+      machine.processSpokenInput('yes');
+
+      env.documentMock.getElementById('btn-finish-profile').click();
+
+      const storedProfile = JSON.parse(env.mockStorage.getItem('argus_user_profile'));
+      assert.equal(storedProfile.completed, true);
+      assert.equal(storedProfile.emergencyContacts.length, 2);
+      assert.equal(storedProfile.emergencyContacts[0].phone, '+916304982511');
+      assert.equal(storedProfile.emergencyContacts[0].isTestMode, false);
+      assert.equal(storedProfile.emergencyContacts[1].phone, '+919701637711');
+      assert.equal(storedProfile.emergencyContacts[1].isTestMode, false);
+
+      delete require.cache[require.resolve('../assets/js/sos-controller.js')];
+      const sosController = require('../assets/js/sos-controller.js');
+      sosController._resetCooldownForTests();
+
+      const ok = await sosController.triggerEmergencySOS({ triggerMethod: 'manual', immediate: true });
+      assert.equal(ok, true);
+      assert.equal(sentPayloads.length, 1);
+      assert.equal(sentPayloads[0].user_name, 'Priya');
+      assert.equal(sentPayloads[0].contact_1, '+916304982511');
+      assert.equal(sentPayloads[0].contact_2, '+919701637711');
+      assert.equal(sentPayloads[0].test_mode, false);
+
+      // Skipping Contact 1 and adding only Contact 2 must compact without null holes
+      env.mockStorage.clear();
+      const m2 = new global.ArgusProfile.VoiceProfileStateMachine({ storage: env.mockStorage });
+      m2.startVoiceFlow();
+      m2.processSpokenInput('Kiran');
+      m2.processSpokenInput('yes');
+      m2.processSpokenInput('skip');
+      m2.processSpokenInput('skip');
+      m2.processSpokenInput('skip'); // skip Contact 1
+      m2.processSpokenInput('yes');  // add Contact 2
+      m2.processSpokenInput('Sibling');
+      m2.processSpokenInput('nine seven zero one six three seven seven one one');
+      m2.processSpokenInput('yes');
+      m2.finishSetup();
+
+      const compactProfile = JSON.parse(env.mockStorage.getItem('argus_user_profile'));
+      assert.equal(compactProfile.emergencyContacts.length, 1);
+      assert.equal(compactProfile.emergencyContacts[0].phone, '+919701637711');
+      const escCtx = sosController.getSOSEscalationContext();
+      assert.equal(escCtx.contact_1, '+919701637711');
+    } finally {
+      if (origNavigatorDescriptor) {
+        Object.defineProperty(globalThis, 'navigator', origNavigatorDescriptor);
+      } else {
+        delete globalThis.navigator;
+      }
+      global.fetch = origFetch;
+    }
+  });
 });
 

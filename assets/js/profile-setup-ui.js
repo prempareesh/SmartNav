@@ -7,8 +7,8 @@
   'use strict';
 
   const ArgusProfile = (typeof window !== 'undefined' && window.ArgusProfile) ||
-                       (typeof global !== 'undefined' && global.ArgusProfile) ||
-                       (typeof require !== 'undefined' ? require('./voice-profile-core.js') : null);
+    (typeof global !== 'undefined' && global.ArgusProfile) ||
+    (typeof require !== 'undefined' ? require('./voice-profile-core.js') : null);
 
   if (!ArgusProfile) {
     console.error('[ArgusProfileUI] ArgusProfile core module not loaded.');
@@ -58,21 +58,21 @@
       // Initialize Speech Service preserving user's saved language preference (shared singleton)
       this.speechService = (typeof ArgusSpeechService.getSharedInstance === 'function')
         ? ArgusSpeechService.getSharedInstance({
-            voiceRate: 0.95,
-            pitch: 1.0,
-            volume: 1.0,
-            onListeningChange: (isListening) => this._onListeningChange(isListening),
-            onSpeakingChange: (isSpeaking) => this._onSpeakingChange(isSpeaking),
-            onError: (errMsg) => this._onSpeechError(errMsg)
-          })
+          voiceRate: 0.95,
+          pitch: 1.0,
+          volume: 1.0,
+          onListeningChange: (isListening) => this._onListeningChange(isListening),
+          onSpeakingChange: (isSpeaking) => this._onSpeakingChange(isSpeaking),
+          onError: (errMsg) => this._onSpeechError(errMsg)
+        })
         : new ArgusSpeechService({
-            voiceRate: 0.95,
-            pitch: 1.0,
-            volume: 1.0,
-            onListeningChange: (isListening) => this._onListeningChange(isListening),
-            onSpeakingChange: (isSpeaking) => this._onSpeakingChange(isSpeaking),
-            onError: (errMsg) => this._onSpeechError(errMsg)
-          });
+          voiceRate: 0.95,
+          pitch: 1.0,
+          volume: 1.0,
+          onListeningChange: (isListening) => this._onListeningChange(isListening),
+          onSpeakingChange: (isSpeaking) => this._onSpeakingChange(isSpeaking),
+          onError: (errMsg) => this._onSpeechError(errMsg)
+        });
 
       // Initialize State Machine
       this.machine = new VoiceProfileStateMachine({
@@ -998,16 +998,23 @@
       document.getElementById('review-phone-number').innerText = profile.phoneNumber ? SpokenTextNormalizer.formatPhoneForDisplay(profile.phoneNumber) : 'Not provided';
       document.getElementById('review-address').innerText = profile.address || 'Not provided';
 
-      if (profile.emergencyContacts && profile.emergencyContacts.length > 0) {
-        const c1 = profile.emergencyContacts[0];
-        document.getElementById('review-contact1').innerText = `${c1.name} (${SpokenTextNormalizer.formatPhoneForDisplay(c1.phone)})`;
+      const savedContacts = Array.isArray(profile.emergencyContacts)
+        ? profile.emergencyContacts.filter((c) => c && (c.name || c.phone))
+        : [];
+      if (savedContacts.length > 0) {
+        const c1 = savedContacts[0];
+        document.getElementById('review-contact1').innerText = c1.phone
+          ? `${c1.name || 'Emergency Contact 1'} (${SpokenTextNormalizer.formatPhoneForDisplay(c1.phone)})`
+          : (c1.name || 'Not provided');
       } else {
         document.getElementById('review-contact1').innerText = 'Not provided';
       }
 
-      if (profile.emergencyContacts && profile.emergencyContacts.length > 1) {
-        const c2 = profile.emergencyContacts[1];
-        document.getElementById('review-contact2').innerText = `${c2.name} (${SpokenTextNormalizer.formatPhoneForDisplay(c2.phone)})`;
+      if (savedContacts.length > 1) {
+        const c2 = savedContacts[1];
+        document.getElementById('review-contact2').innerText = c2.phone
+          ? `${c2.name || 'Emergency Contact 2'} (${SpokenTextNormalizer.formatPhoneForDisplay(c2.phone)})`
+          : (c2.name || 'Not provided');
       } else {
         document.getElementById('review-contact2').innerText = 'Not provided';
       }
@@ -1036,17 +1043,35 @@
       document.getElementById('manual-input-phone').value = profile.phoneNumber || '';
       document.getElementById('manual-input-address').value = profile.address || '';
 
-      if (profile.emergencyContacts && profile.emergencyContacts.length > 0) {
-        document.getElementById('manual-input-contact1-name').value = profile.emergencyContacts[0].name || '';
-        document.getElementById('manual-input-contact1-phone').value = profile.emergencyContacts[0].phone || '';
+      const savedContacts = Array.isArray(profile.emergencyContacts)
+        ? profile.emergencyContacts.filter((c) => c && (c.name || c.phone))
+        : [];
+      let fallbackSos = null;
+      if (savedContacts.length === 0) {
+        try {
+          const storageRef = (typeof window !== 'undefined' && window.localStorage) ? window.localStorage : null;
+          const rawSos = storageRef ? storageRef.getItem('argus_emergency_contact') : null;
+          if (rawSos) fallbackSos = JSON.parse(rawSos);
+        } catch (e) {}
+      }
+
+      if (savedContacts.length > 0) {
+        document.getElementById('manual-input-contact1-name').value = savedContacts[0].name || '';
+        document.getElementById('manual-input-contact1-phone').value = savedContacts[0].phone || '';
+      } else if (fallbackSos && fallbackSos.phone) {
+        document.getElementById('manual-input-contact1-name').value = fallbackSos.name || '';
+        document.getElementById('manual-input-contact1-phone').value = fallbackSos.phone || '';
       } else {
         document.getElementById('manual-input-contact1-name').value = '';
         document.getElementById('manual-input-contact1-phone').value = '';
       }
 
-      if (profile.emergencyContacts && profile.emergencyContacts.length > 1) {
-        document.getElementById('manual-input-contact2-name').value = profile.emergencyContacts[1].name || '';
-        document.getElementById('manual-input-contact2-phone').value = profile.emergencyContacts[1].phone || '';
+      if (savedContacts.length > 1) {
+        document.getElementById('manual-input-contact2-name').value = savedContacts[1].name || '';
+        document.getElementById('manual-input-contact2-phone').value = savedContacts[1].phone || '';
+      } else if (fallbackSos && fallbackSos.phone2) {
+        document.getElementById('manual-input-contact2-name').value = 'Emergency Contact 2';
+        document.getElementById('manual-input-contact2-phone').value = fallbackSos.phone2 || '';
       } else {
         document.getElementById('manual-input-contact2-name').value = '';
         document.getElementById('manual-input-contact2-phone').value = '';
@@ -1104,25 +1129,52 @@
       profile.preferredLanguage = selectedLang;
       profile.completed = true;
 
+      const normContactPhone = (raw) => {
+        if (!raw) return '';
+        if (typeof window !== 'undefined' && typeof window.normalizePhoneE164 === 'function') {
+          return window.normalizePhoneE164(raw) || raw.replace(/[\s\-()]/g, '');
+        }
+        if (typeof SpokenTextNormalizer.normalizeContactPhone === 'function') {
+          return SpokenTextNormalizer.normalizeContactPhone(raw) || raw.replace(/[\s\-()]/g, '');
+        }
+        const cleaned = raw.replace(/[\s\-()]/g, '');
+        if (/^\d{10}$/.test(cleaned)) return `+91${cleaned}`;
+        if (/^0\d{10}$/.test(cleaned)) return `+91${cleaned.slice(1)}`;
+        return cleaned;
+      };
+
       const contacts = [];
-      if (c1Name || c1Phone) {
+      const normC1 = normContactPhone(c1Phone);
+      const normC2 = normContactPhone(c2Phone);
+      if (normC1) {
         contacts.push({
           name: c1Name || 'Emergency Contact 1',
-          phone: c1Phone,
+          phone: normC1,
           relation: 'Emergency Contact 1',
-          isTestMode: true
+          isTestMode: false
         });
       }
-      if (c2Name || c2Phone) {
+      if (normC2) {
         contacts.push({
           name: c2Name || 'Emergency Contact 2',
-          phone: c2Phone,
+          phone: normC2,
           relation: 'Emergency Contact 2',
-          isTestMode: true
+          isTestMode: false
         });
+      }
+      if (!normC1 && !normC2 && (c1Name || c2Name)) {
+        if (c1Name) contacts.push({ name: c1Name, phone: '', relation: 'Emergency Contact 1', isTestMode: false });
+        if (c2Name) contacts.push({ name: c2Name, phone: '', relation: 'Emergency Contact 2', isTestMode: false });
       }
       profile.emergencyContacts = contacts;
       const saved = ProfileStorage.saveProfile(profile);
+      if (saved && !normC1 && !normC2) {
+        try {
+          if (typeof window !== 'undefined' && window.localStorage) {
+            window.localStorage.removeItem('argus_emergency_contact');
+          }
+        } catch (e) {}
+      }
       ProfileStorage.setLanguagePreference(selectedLang);
 
       if (!saved) {

@@ -100,13 +100,30 @@
           ? parsed.preferredLanguage
           : (storage.getItem('argus_language_preference') || 'en');
 
+        const normalizeItem = (item) => {
+          if (!item || typeof item !== 'object') return null;
+          const name = typeof item.name === 'string' ? item.name.trim() : '';
+          const rawPhone = typeof item.phone === 'string' ? item.phone.trim() : '';
+          const phone = rawPhone ? (SpokenTextNormalizer.normalizeContactPhone(rawPhone) || rawPhone) : '';
+          if (!name && !phone) return null;
+          return {
+            name: name || 'Emergency Contact',
+            phone,
+            relation: typeof item.relation === 'string' && item.relation.trim() ? item.relation.trim() : 'Emergency Contact',
+            isTestMode: Boolean(item.isTestMode)
+          };
+        };
+        const cleanContacts = Array.isArray(parsed.emergencyContacts)
+          ? parsed.emergencyContacts.map(normalizeItem).filter(Boolean)
+          : [];
+
         return {
           profileVersion: parsed.profileVersion || CURRENT_PROFILE_VERSION,
           displayName: typeof parsed.displayName === 'string' ? parsed.displayName.trim() : '',
           phoneNumber: typeof parsed.phoneNumber === 'string' ? parsed.phoneNumber.trim() : '',
           address: typeof parsed.address === 'string' ? parsed.address.trim() : '',
           preferredLanguage: langVal,
-          emergencyContacts: Array.isArray(parsed.emergencyContacts) ? parsed.emergencyContacts : [],
+          emergencyContacts: cleanContacts,
           completed: !!parsed.completed,
           updatedAt: parsed.updatedAt || new Date().toISOString()
         };
@@ -123,32 +140,49 @@
           ? profile.preferredLanguage
           : (storage.getItem('argus_language_preference') || 'en');
 
+        const cleanContacts = Array.isArray(profile.emergencyContacts)
+          ? profile.emergencyContacts
+            .filter((item) => item && typeof item === 'object' && (item.name || item.phone))
+            .map((item, idx) => {
+              const rawPhone = typeof item.phone === 'string' ? item.phone.trim() : '';
+              const normalizedPhone = rawPhone
+                ? (SpokenTextNormalizer.normalizeContactPhone(rawPhone) || rawPhone.replace(/[\s\-()]/g, ''))
+                : '';
+              return {
+                name: (typeof item.name === 'string' && item.name.trim()) ? item.name.trim() : `Emergency Contact ${idx + 1}`,
+                phone: normalizedPhone,
+                relation: (typeof item.relation === 'string' && item.relation.trim()) ? item.relation.trim() : `Emergency Contact ${idx + 1}`,
+                isTestMode: Boolean(item.isTestMode)
+              };
+            })
+          : [];
+
         const toSave = {
           profileVersion: profile.profileVersion || CURRENT_PROFILE_VERSION,
           displayName: (profile.displayName || '').trim(),
           phoneNumber: (profile.phoneNumber || '').trim(),
           address: (profile.address || '').trim(),
           preferredLanguage: langVal,
-          emergencyContacts: Array.isArray(profile.emergencyContacts) ? profile.emergencyContacts : [],
+          emergencyContacts: cleanContacts,
           completed: !!profile.completed,
           updatedAt: new Date().toISOString()
         };
         storage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(toSave));
         storage.setItem('argus_language_preference', langVal);
 
-        // Sync Primary & Secondary Emergency Contacts with Emergency SOS module
-        if (toSave.emergencyContacts && toSave.emergencyContacts.length > 0) {
-          const primary = toSave.emergencyContacts[0];
-          const secondary = toSave.emergencyContacts[1] || null;
-          if (primary && (primary.name || primary.phone)) {
-            storage.setItem(EMERGENCY_CONTACT_KEY, JSON.stringify({
-              name: primary.name || 'Emergency Contact 1',
-              phone: primary.phone || '',
-              phone2: (secondary && secondary.phone) ? secondary.phone : '',
-              relation: primary.relation || 'Emergency Contact 1',
-              isTestMode: primary.isTestMode !== false
-            }));
-          }
+        // Sync Primary & Secondary Emergency Contacts with Emergency SOS module (always pick contacts that actually have phones)
+        const phoneContacts = toSave.emergencyContacts.filter((c) => c && c.phone && String(c.phone).trim());
+        if (phoneContacts.length > 0) {
+          const primary = phoneContacts[0];
+          const secondary = phoneContacts[1] || null;
+          storage.setItem(EMERGENCY_CONTACT_KEY, JSON.stringify({
+            name: primary.name || 'Emergency Contact 1',
+            phone: primary.phone || '',
+            phone2: (secondary && secondary.phone) ? secondary.phone : '',
+            relation: primary.relation || 'Emergency Contact 1',
+            isTestMode: Boolean(primary.isTestMode),
+            updatedAt: Date.now()
+          }));
         }
 
         // Notify runtime and companion controller of profile updates immediately
@@ -267,14 +301,41 @@
     },
 
     /**
-     * International phone number validation (ITU E.164 compatible: 7 to 15 digits)
+     * Normalizes an emergency/personal contact phone into E.164 format (+countrycode + digits)
+     * when enough digits exist (10-digit national -> +91 default, 0+10-digit trunk -> +91).
+     */
+    normalizeContactPhone(phone, defaultCountryCode = '+91') {
+      if (!phone || typeof phone !== 'string') return '';
+      const trimmed = phone.trim();
+      if (!trimmed) return '';
+      const hasPlus = trimmed.startsWith('+');
+      let digits = trimmed.replace(/\D/g, '');
+      if (!digits) return '';
+      if (hasPlus) {
+        return /^\+[1-9]\d{7,14}$/.test(`+${digits}`) ? `+${digits}` : '';
+      }
+      if (digits.startsWith('00') && digits.length > 10) {
+        digits = digits.slice(2);
+        return /^\+[1-9]\d{7,14}$/.test(`+${digits}`) ? `+${digits}` : '';
+      }
+      if (digits.length === 11 && digits.startsWith('0')) {
+        digits = digits.slice(1);
+      }
+      if (digits.length === 10) {
+        const cc = String(defaultCountryCode || '+91').replace(/\D/g, '') || '91';
+        return `+${cc}${digits}`;
+      }
+      const candidate = `+${digits}`;
+      return /^\+[1-9]\d{7,14}$/.test(candidate) ? candidate : '';
+    },
+
+    /**
+     * International phone number validation (ITU E.164 compatible: 7 to 15 digits, plus domestic 0+10 digits)
      */
     isValidPhoneNumber(phone) {
       if (!phone || typeof phone !== 'string') return false;
       const cleaned = phone.replace(/[\s\-\(\)]/g, '');
-      // Optional leading +, then 7 to 15 digits, starting with non-zero
-      const e164Regex = /^\+?[1-9]\d{6,14}$/;
-      return e164Regex.test(cleaned);
+      return /^(?:\+?[1-9]\d{6,14}|0[1-9]\d{9})$/.test(cleaned);
     },
 
     /**
@@ -544,7 +605,7 @@
       this.currentStepIndex = 0;
       this.pendingValue = null;
       this.contactSubStep = 'name'; // for emergencyContact: 'name' | 'phone' | 'confirm'
-      this.pendingContact = { name: '', phone: '', relation: '', isTestMode: true };
+      this.pendingContact = { name: '', phone: '', relation: '', isTestMode: false };
       this.profile = ProfileStorage.loadProfile(this.storage);
 
       // Concurrency and race guards
@@ -688,9 +749,9 @@
           }
           this._saveEmergencyContact(step.id === 'emergencyContact1' ? 0 : 1, {
             name: val.name.trim(),
-            phone: val.phone ? val.phone.trim() : '',
+            phone: val.phone ? (SpokenTextNormalizer.normalizeContactPhone(val.phone) || val.phone.trim()) : '',
             relation: val.relation || (step.id === 'emergencyContact1' ? 'Emergency Contact 1' : 'Emergency Contact 2'),
-            isTestMode: val.isTestMode !== false
+            isTestMode: Boolean(val.isTestMode)
           });
           this._advanceToNextStep();
           return;
@@ -734,7 +795,7 @@
         this.pendingValue = null;
         if (step.id === 'emergencyContact1' || step.id === 'emergencyContact2') {
           this.contactSubStep = 'name';
-          this.pendingContact = { name: '', phone: '', relation: '', isTestMode: true };
+          this.pendingContact = { name: '', phone: '', relation: '', isTestMode: false };
         }
         this._transitionTo(MachineState.LISTENING);
         this._speak("Understood. Let's fix that. Please say your answer again, or tap Fill Manually.", () => {
@@ -921,11 +982,11 @@
         const idx = step.id === 'emergencyContact1' ? 0 : 1;
         this._saveEmergencyContact(idx, {
           name: this.pendingContact.name,
-          phone: this.pendingContact.phone,
+          phone: SpokenTextNormalizer.normalizeContactPhone(this.pendingContact.phone) || this.pendingContact.phone,
           relation: step.id === 'emergencyContact1' ? 'Emergency Contact 1' : 'Emergency Contact 2',
-          isTestMode: true
+          isTestMode: Boolean(this.pendingContact.isTestMode)
         });
-        this.pendingContact = { name: '', phone: '', relation: '', isTestMode: true };
+        this.pendingContact = { name: '', phone: '', relation: '', isTestMode: false };
         this.contactSubStep = 'name';
       } else {
         this.profile[step.id] = this.pendingValue;
@@ -954,13 +1015,13 @@
       }
 
       if (this.contactSubStep === 'phone') {
-        const phone = SpokenTextNormalizer.normalizeSpokenPhoneNumber(transcript);
-        if (!SpokenTextNormalizer.isValidPhoneNumber(phone)) {
+        const spokenPhone = SpokenTextNormalizer.normalizeSpokenPhoneNumber(transcript);
+        if (!SpokenTextNormalizer.isValidPhoneNumber(spokenPhone)) {
           this._speak("I couldn't catch a valid international phone number. You can say it again, or tap Fill Manually to type it.");
           this._startListening();
           return;
         }
-        this.pendingContact.phone = phone;
+        this.pendingContact.phone = SpokenTextNormalizer.normalizeContactPhone(spokenPhone) || spokenPhone;
         this.contactSubStep = 'confirm';
         this._transitionTo(MachineState.CONFIRMING);
         this._askConfirmation();
@@ -1013,13 +1074,13 @@
       }
 
       if (this.contactSubStep === 'phone') {
-        const phone = SpokenTextNormalizer.normalizeSpokenPhoneNumber(transcript);
-        if (!SpokenTextNormalizer.isValidPhoneNumber(phone)) {
+        const spokenPhone = SpokenTextNormalizer.normalizeSpokenPhoneNumber(transcript);
+        if (!SpokenTextNormalizer.isValidPhoneNumber(spokenPhone)) {
           this._speak("Please say a valid phone number with country code, or tap Fill Manually.");
           this._startListening();
           return;
         }
-        this.pendingContact.phone = phone;
+        this.pendingContact.phone = SpokenTextNormalizer.normalizeContactPhone(spokenPhone) || spokenPhone;
         this.contactSubStep = 'confirm';
         this._transitionTo(MachineState.CONFIRMING);
         this._askConfirmation();
@@ -1030,7 +1091,19 @@
       if (!Array.isArray(this.profile.emergencyContacts)) {
         this.profile.emergencyContacts = [];
       }
-      this.profile.emergencyContacts[index] = contactObj;
+      const existing = this.profile.emergencyContacts.filter((c) => c && typeof c === 'object' && (c.name || c.phone));
+      const normalizedObj = {
+        ...contactObj,
+        phone: contactObj && contactObj.phone
+          ? (SpokenTextNormalizer.normalizeContactPhone(contactObj.phone) || contactObj.phone)
+          : ''
+      };
+      if (index === 0 || existing.length > index) {
+        existing[index] = normalizedObj;
+      } else {
+        existing.push(normalizedObj);
+      }
+      this.profile.emergencyContacts = existing.filter(Boolean);
       ProfileStorage.saveProfile(this.profile, this.storage);
     }
 
