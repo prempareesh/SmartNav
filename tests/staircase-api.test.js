@@ -191,6 +191,54 @@ test('Staircase Analyze Endpoint (/api/staircase/analyze)', async (t) => {
         assert.equal(timedOut.res.body.status, 'unavailable');
     });
 
+    await t.test('4b. Falls back from slow primary model to fast 30B model within shared 9200ms budget', async () => {
+        process.env.NVIDIA_API_KEY = 'nvapi-test-key';
+        const seenModels = [];
+        handler._setTestHooksForTests({
+            budget: { overallTimeoutMs: 180, nvidiaPrimaryTimeoutMs: 35, fallbackMaxTimeoutMs: 120, minRemainingMs: 40 },
+            fetchImpl: async (_url, opts) => {
+                const parsed = JSON.parse(opts.body);
+                seenModels.push(parsed.model);
+                if (parsed.model === 'nvidia/nemotron-3.5-super-vl-120b-a12b') {
+                    return new Promise((_resolve, reject) => {
+                        opts.signal.addEventListener('abort', () => {
+                            const err = new Error('Primary timed out');
+                            err.name = 'AbortError';
+                            reject(err);
+                        });
+                    });
+                }
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({
+                        choices: [{
+                            message: {
+                                content: JSON.stringify({
+                                    stairs_detected: true,
+                                    direction: 'downstairs',
+                                    position: 'ahead',
+                                    image_clear: true,
+                                    status: 'observed',
+                                    observation: 'Steps descend ahead from the top landing.'
+                                })
+                            }
+                        }]
+                    })
+                };
+            }
+        });
+
+        const resObj = createReqRes('POST', { image: VALID_SAMPLE_DATA_URL, language: 'en' });
+        await handler(resObj.req, resObj.res);
+        assert.equal(seenModels.length, 2);
+        assert.equal(seenModels[0], 'nvidia/nemotron-3.5-super-vl-120b-a12b');
+        assert.equal(seenModels[1], 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning');
+        assert.equal(resObj.res.statusCode, 200);
+        assert.equal(resObj.res.body.model, 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning');
+        assert.equal(resObj.res.body.direction, 'downstairs');
+    });
+
     await t.test('5. Preserves all 6 existing dashboard cards, /api/vision, and adds isolated 7th staircase card + Vercel route', () => {
         const root = path.join(__dirname, '..');
         const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
@@ -214,6 +262,9 @@ test('Staircase Analyze Endpoint (/api/staircase/analyze)', async (t) => {
         assert.ok(fs.existsSync(path.join(root, 'staircase-detection', 'index.html')));
         assert.ok(fs.existsSync(path.join(root, 'staircase-detection', 'app.js')));
         assert.ok(fs.existsSync(path.join(root, 'staircase-detection', 'style.css')));
+        const stairHtml = fs.readFileSync(path.join(root, 'staircase-detection', 'index.html'), 'utf8');
+        assert.ok(stairHtml.includes('href="/staircase-detection/style.css"'));
+        assert.ok(stairHtml.includes('src="/staircase-detection/app.js"'));
         assert.ok(vercel.rewrites.some((r) => r.source === '/staircase-detection' && r.destination === '/staircase-detection/index.html'));
         assert.ok(vercel.rewrites.some((r) => r.source === '/visual-explanation'));
     });
@@ -302,11 +353,14 @@ test('Staircase Analyze Endpoint (/api/staircase/analyze)', async (t) => {
                 createElement: () => makeEl('canvas-capture'),
                 addEventListener: (ev, cb) => { listeners[ev] = cb; }
             };
+            let idleCancelCalls = 0;
             global.window = {
                 ArgusCameraSession: require('../staircase-detection/camera-session.js'),
                 StaircaseDecision: require('../staircase-detection/decision.js').StaircaseDecision,
                 speechSynthesis: {
-                    cancel: () => {},
+                    speaking: false,
+                    pending: false,
+                    cancel: () => { idleCancelCalls += 1; },
                     getVoices: () => [{ lang: 'te-IN', name: 'Telugu' }],
                     speak: (u) => spoken.push({ text: u.text, lang: u.lang })
                 },
@@ -320,6 +374,7 @@ test('Staircase Analyze Endpoint (/api/staircase/analyze)', async (t) => {
             els.get('start-detection').click();
             await new Promise((r) => setTimeout(r, 200));
 
+            assert.equal(idleCancelCalls, 0);
             assert.equal(postedBodies.length >= 1, true);
             assert.equal(postedBodies[0].language, 'te');
             assert.equal(els.get('detection-status').textContent, 'ముందు పైకి వెళ్లే మెట్లు కనిపించాయి.');

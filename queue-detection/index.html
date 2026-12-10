@@ -114,10 +114,21 @@
             let stopped = false;
             let restartTimer = null;
 
-            const exitPattern = /\b(return|go back|exit|exit mode)\b|(తిరిగి\s*వెళ్ళు|వెనక్కి\s*వెళ్ళు|వెనక్కి|బయటకు|వాపస్|वापस\s*जाओ|वापस|बाहर\s*निकलो)/i;
+            const exitPattern = /\b(go back|return home|return to hub|return to dashboard|back to dashboard|back to home|exit mode|exit queue)\b|(తిరిగి\s*వెళ్ళు|వెనక్కి\s*వెళ్ళు|వెనక్కి\s*వెళ్లు|వాపస్\s*వెళ్ళు|వాపస్\s*జావో|वापस\s*जाओ|वापस\s*चलो|बाहर\s*निकलो)/i;
 
             recognition.onresult = (e) => {
-                const text = e.results[e.results.length - 1][0].transcript.toLowerCase();
+                // Ignore accidental TTS speaker bleed while Queue Detector is speaking aloud
+                const synth = window.speechSynthesis;
+                if (synth && (synth.speaking || synth.pending)) return;
+
+                const lastResult = e && e.results && e.results[e.results.length - 1];
+                if (!lastResult || lastResult.isFinal === false) return;
+
+                const alt = lastResult[0];
+                if (!alt || typeof alt.transcript !== 'string') return;
+                if (typeof alt.confidence === 'number' && alt.confidence > 0 && alt.confidence < 0.72) return;
+
+                const text = alt.transcript.toLowerCase().trim();
                 if (exitPattern.test(text)) {
                     stopped = true;
                     window.location.href = "../index.html";
