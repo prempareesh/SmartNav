@@ -1,6 +1,6 @@
 <div align="center">
 
-  <img src="assets/argus_hero_banner.svg" alt="SmartNav — Argus.AI Assistive Vision Companion" width="100%" />
+  <img src="frontend/assets/svg/argus_hero_banner.svg" alt="SmartNav — Argus.AI Assistive Vision Companion" width="100%" />
 
   <h1>SmartNav (Argus.AI) — AI-Powered Assistive Vision Companion</h1>
 
@@ -42,7 +42,7 @@ Traditional visual-first apps rely on touch menus, small text, and silent boundi
 
 Argus.AI provides a **voice-first AI assistance ecosystem** centered on spoken interaction and modular environmental tools:
 
-- **Voice-First Companion Hub (`index.html`):** Users can speak naturally using **"Hey Argus"** wake-word activation or **Tap to Speak**, personalize their profile, and receive spoken confirmations in **English (`en-IN`)**, **Telugu (`te-IN`)**, or **Hindi (`hi-IN`)**.
+- **Voice-First Companion Hub (`frontend/index.html`):** Users can speak naturally using **"Hey Argus"** wake-word activation or **Tap to Speak**, personalize their profile, and receive spoken confirmations in **English (`en-IN`)**, **Telugu (`te-IN`)**, or **Hindi (`hi-IN`)**.
 - **Six Focused Assistive Modules:** Dedicated browser modules handle obstacle guidance, on-device object detection, cloud multimodal scene/medicine/OCR reading, queue counting, camera lens diagnostics, and low-light enhancement.
 - **Safety & Privacy Boundaries:** Vision inference keys (`NVIDIA_API_KEY`) and Twilio SOS credentials remain strictly server-side inside Vercel serverless routes (`/api/vision` and `/api/sos`).
 
@@ -54,20 +54,20 @@ Argus.AI provides a **voice-first AI assistance ecosystem** centered on spoken i
 
 | Module | Route / File | Purpose | Actual Implementation & Tech | Input → Output | Practical Use Case |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **PathGuide Pro** | `/camera-check` (`Camera Check/index.html`) | Environmental & obstacle awareness with camera checks | WebRTC camera stream + JS canvas analysis + shared `NightVisionCore` (`assets/night-vision-core.js`) | Camera feed → Spoken guidance & visual alerts | Checking immediate path clarity before walking |
-| **Object Detection Pro** | `/object-detection-pro` (`object-detection-pro/index.html`) | Real-time object identification | In-browser TensorFlow.js (`coco-ssd`) with IoU stabilization & Web Speech API | Live video frames → Bounding boxes & spoken object names | Identifying chairs, bottles, phones, or people nearby |
-| **VisionAid AI** | `/visual-explanation` (`Visual Explanation/index.html`) | Scene breakdown, medicine reading & OCR | Calls `POST /api/vision` (NVIDIA NIM `nvidia/nemotron-3.5-super-vl-120b-a12b`) with local `coco-ssd` fallback | Captured frame + mode/question → Spoken & displayed explanation | Reading medicine bottles (Asthalin, tablets), signs, or scene context |
-| **Queue Detector** | `/queue-detection` (`queue-detection/index.html`) | People counting & personal-distance guidance | TensorFlow.js person detection + Schmitt-trigger hysteresis & queue metrics | Live video frames → People count, density & spoken distance guidance | Checking how crowded a checkout or service line is |
-| **Optima Vision** | `/Visual%20Explanation/Visual%20Explanation/index.html` | Camera optical quality & image diagnostics | Local Flask + OpenCV/Socket.IO (`Camera Check/app.py`) & Flask Vision fallback (`Visual Explanation/Visual Explanation/app.py`) | Camera frame → Brightness, blur (Laplacian variance), occlusion alerts | Verifying lens is uncovered and in focus before scanning |
-| **Night Vision** | `/night-vision` (`Night-Vision/index.html`) | Low-light brightness & contrast enhancement | `NightVisionCore` (`assets/night-vision-core.js`) + canvas/filter enhancement (`?mode=ON` supported) | Low-light camera feed → Brightened feed + low-light warnings | Inspecting dimly lit hallways or doorways |
+| **PathGuide Pro** | `/camera-check` (`frontend/modules/camera-check/index.html`) | Environmental & obstacle awareness with camera checks | WebRTC camera stream + JS canvas analysis + shared `NightVisionCore` (`frontend/assets/js/night-vision-core.js`) | Camera feed → Spoken guidance & visual alerts | Checking immediate path clarity before walking |
+| **Object Detection Pro** | `/object-detection-pro` (`frontend/modules/object-detection/index.html`) | Real-time object identification | In-browser TensorFlow.js (`coco-ssd`) with IoU stabilization & Web Speech API | Live video frames → Bounding boxes & spoken object names | Identifying chairs, bottles, phones, or people nearby |
+| **VisionAid AI** | `/visual-explanation` (`frontend/modules/visual-explanation/index.html`) | Scene breakdown, medicine reading & OCR | Calls `POST /api/vision` (NVIDIA NIM `nvidia/nemotron-3.5-super-vl-120b-a12b`) with local `coco-ssd` fallback | Captured frame + mode/question → Spoken & displayed explanation | Reading medicine bottles (Asthalin, tablets), signs, or scene context |
+| **Queue Detector** | `/queue-detection` (`frontend/modules/queue-detection/index.html`) | People counting & personal-distance guidance | TensorFlow.js person detection + Schmitt-trigger hysteresis & queue metrics | Live video frames → People count, density & spoken distance guidance | Checking how crowded a checkout or service line is |
+| **Optima Vision** | `/backend/python/visual-explanation/index.html` | Camera optical quality & image diagnostics | Local Flask + OpenCV/Socket.IO (`backend/python/camera-check/app.py`) & Flask Vision fallback (`backend/python/visual-explanation/app.py`) | Camera frame → Brightness, blur (Laplacian variance), occlusion alerts | Verifying lens is uncovered and in focus before scanning |
+| **Night Vision** | `/night-vision` (`frontend/modules/night-vision/index.html`) | Low-light brightness & contrast enhancement | `NightVisionCore` (`frontend/assets/js/night-vision-core.js`) + canvas/filter enhancement (`?mode=ON` supported) | Low-light camera feed → Brightened feed + low-light warnings | Inspecting dimly lit hallways or doorways |
 
-*Note on partial/hybrid features:* `Optima Vision` and the local Flask Vision server (`Visual Explanation/Visual Explanation/app.py`) require running the Python/Flask services locally (`launcher.py`), whereas the Vercel deployment serves the static frontend modules and Node.js `/api/vision` & `/api/sos` serverless endpoints.
+*Note on partial/hybrid features:* `Optima Vision` and the local Flask Vision server (`backend/python/visual-explanation/app.py`) require running the Python/Flask services locally (`backend/python/launcher.py`), whereas the Vercel deployment serves the static frontend modules and Node.js `/api/vision` & `/api/sos` serverless endpoints.
 
 ---
 
 ## 4. Voice-First Multilingual AI
 
-Implemented in [`assets/js/companion-controller.js`](assets/js/companion-controller.js) and [`assets/js/voice-profile-core.js`](assets/js/voice-profile-core.js):
+Implemented in [`frontend/assets/js/companion-controller.js`](frontend/assets/js/companion-controller.js) and [`frontend/assets/js/voice-profile-core.js`](frontend/assets/js/voice-profile-core.js):
 
 1. **Voice Input:** Browser Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`) supports **Tap to Speak** and opt-in **Hands-Free Wake Word** listening (`"Hey Argus"`, `"Argus"`, plus localized wake phrases in Telugu and Hindi).
 2. **Acoustic Feedback Prevention:** `ArgusSpeechService` suspends active speech recognition before speaking (`speechSynthesis`) to avoid microphone self-triggering loops.
@@ -81,8 +81,8 @@ Implemented in [`assets/js/companion-controller.js`](assets/js/companion-control
 
 ## 5. Interactive AI Companion & User Profile
 
-- **Interactive 3D Robot (`assets/js/interactive-3d-robot.js`):** Renders the cyan-accented 3D robot companion (`assets/img/argus-3d-cyan-robot.png`) on the dashboard with interactive pointer/visual response tied to assistant activity.
-- **Voice & Manual Profile Setup (`assets/js/profile-setup-ui.js`, `assets/js/voice-profile-core.js`):**
+- **Interactive 3D Robot (`frontend/assets/js/interactive-3d-robot.js`):** Renders the cyan-accented 3D robot companion (`frontend/assets/img/argus-3d-cyan-robot.png`) on the dashboard with interactive pointer/visual response tied to assistant activity.
+- **Voice & Manual Profile Setup (`frontend/assets/js/profile-setup-ui.js`, `frontend/assets/js/voice-profile-core.js`):**
   - Supports voice-guided onboarding (`WELCOME → ASKING → LISTENING → TRANSCRIBING → CONFIRMING → SAVING`) and an accessible manual form.
   - Validates display name and international E.164 phone numbers (`+91...`).
   - Persists user name and emergency contact in `localStorage`, updating the header name and spoken greeting dynamically without reloading.
@@ -91,7 +91,7 @@ Implemented in [`assets/js/companion-controller.js`](assets/js/companion-control
 
 ## 6. Emergency SOS
 
-Implemented across the dashboard SOS modal (`index.html`, `assets/js/companion-controller.js`) and serverless endpoint [`api/sos.js`](api/sos.js):
+Implemented across the dashboard SOS modal (`frontend/index.html`, `frontend/assets/js/companion-controller.js`) and serverless endpoint [`backend/api/sos.js`](backend/api/sos.js):
 
 - **Countdown & Confirmation:** Triggers an accessible modal with a live countdown (`role="alert"`, `aria-live="assertive"`) so accidental triggers can be cancelled.
 - **E.164 Phone Validation & Honest Delivery Status:** Validates `+` international phone numbers, supports **Test Mode** (`isTestMode: true`) for safe simulation without messaging real people, attaches real GPS coordinates (`navigator.geolocation`) only when permitted, and dispatches WhatsApp alerts via Twilio REST API when `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` are configured in Vercel.
@@ -101,7 +101,7 @@ Implemented across the dashboard SOS modal (`index.html`, `assets/js/companion-c
 ## 7. System Architecture
 
 <div align="center">
-  <img src="assets/argus_architecture.svg" alt="Argus.AI System Architecture" width="100%" />
+  <img src="frontend/assets/svg/argus_architecture.svg" alt="Argus.AI System Architecture" width="100%" />
 </div>
 
 ```mermaid
@@ -125,11 +125,11 @@ flowchart LR
 
 | Layer | Technologies Verified in Repository |
 | :--- | :--- |
-| **Frontend UI** | Semantic HTML5, CSS3 (`assets/css/companion-ui.css`, `assets/css/profile-setup.css`), Vanilla JavaScript (`ES6+`) |
+| **Frontend UI** | Semantic HTML5, CSS3 (`frontend/assets/css/companion-ui.css`, `frontend/assets/css/profile-setup.css`), Vanilla JavaScript (`ES6+`) |
 | **Voice & Speech** | Browser Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`, `SpeechSynthesis`) |
-| **On-Device Vision** | WebRTC (`getUserMedia`), HTML5 Canvas, TensorFlow.js (`coco-ssd`), `NightVisionCore` (`assets/night-vision-core.js`) |
-| **Cloud Vision & Backend** | Vercel Node.js Serverless Functions (`api/vision.js`, `api/sos.js`), NVIDIA NIM API (`nvidia/nemotron-3.5-super-vl-120b-a12b`, fallback `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`), Twilio WhatsApp REST API |
-| **Local Python Modules (Optional)** | Python 3, Flask, Flask-CORS, Flask-SocketIO, OpenCV (`cv2`), NumPy, Pillow, `python-dotenv`, `google-generativeai` (`launcher.py`, `Camera Check/app.py`, `Visual Explanation/Visual Explanation/app.py`) |
+| **On-Device Vision** | WebRTC (`getUserMedia`), HTML5 Canvas, TensorFlow.js (`coco-ssd`), `NightVisionCore` (`frontend/assets/js/night-vision-core.js`) |
+| **Cloud Vision & Backend** | Vercel Node.js Serverless Functions (`api/` -> `backend/api/`), NVIDIA NIM API (`nvidia/nemotron-3.5-super-vl-120b-a12b`, fallback `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`), Twilio WhatsApp REST API |
+| **Local Python Modules (Optional)** | Python 3, Flask, Flask-CORS, Flask-SocketIO, OpenCV (`cv2`), NumPy, Pillow, `python-dotenv`, `google-generativeai` (`backend/python/launcher.py`, `backend/python/camera-check/app.py`, `backend/python/visual-explanation/app.py`) |
 | **Testing & Deployment** | Node.js built-in test runner (`node:test`), Vercel (`vercel.json` static + serverless routing) |
 
 ---
@@ -137,37 +137,34 @@ flowchart LR
 ## 9. Project Structure
 
 ```text
-Assistive-vision-system/
-├── index.html                          # Main pearl-white Argus.AI dashboard & SOS/Profile modals
-├── vercel.json                         # Vercel route rewrites for all modules
-├── launcher.py                         # Optional local Python hub launcher
-├── api/
-│   ├── vision.js                       # Serverless NVIDIA NIM multimodal vision gateway
-│   └── sos.js                          # Serverless Emergency SOS WhatsApp & Test Mode handler
-├── assets/
-│   ├── css/
-│   │   ├── companion-ui.css            # Dashboard & responsive styles
-│   │   └── profile-setup.css           # Profile onboarding modal styles
-│   ├── js/
-│   │   ├── companion-controller.js     # Voice assistant, intent router & dashboard state
-│   │   ├── interactive-3d-robot.js     # Interactive 3D robot animation controller
-│   │   ├── profile-setup-ui.js         # Accessible profile creation/editing modal UI
-│   │   └── voice-profile-core.js       # ProfileStorage, SpokenTextNormalizer, ArgusSpeechService
-│   ├── img/                            # Robot & UI images
-│   ├── screenshots/                    # Verified desktop & mobile UI screenshots
-│   └── night-vision-core.js            # Shared Night Vision enhancement utility
-├── Camera Check/                       # PathGuide Pro frontend + local Optima Vision Flask app
-├── object-detection-pro/               # TensorFlow.js COCO-SSD Object Detection Pro
-├── queue-detection/                    # Queue Detector & personal-distance guidance
-├── Night-Vision/                       # Night Vision module
-├── Visual Explanation/                 # VisionAid AI frontend + local Flask Vision backend
-│   └── Visual Explanation/.env.example # Sample environment variable template
-└── tests/
-    ├── companion-ui.test.js            # Voice routing, multilingual, UI & profile sync tests
-    ├── profile-dom-integration.test.js # Profile modal DOM & validation tests
-    ├── voice-profile.test.js           # ProfileStorage, state machine & TTS unit tests
-    ├── vision-api.test.js              # /api/vision HTTP & live NVIDIA NIM tests
-    └── sos-api.test.js                 # /api/sos validation, Test Mode & auth guard tests
+blind-ai/ (SmartNav Git & Vercel root)
+├── vercel.json                                 # Vercel builds & routes -> frontend/ & backend/api/
+├── backend/
+│   ├── package.json                            # Node.js 22.x runtime, @google/genai & test script
+│   ├── api/                                    # Node.js serverless handlers (Gemini, NVIDIA, SOS, Config)
+│   ├── docs/
+│   │   └── PROJECT_AUDIT_REPORT.md
+│   ├── python/                                 # Optional local Flask hub & OpenCV/Vision backends
+│   │   ├── launcher.py
+│   │   ├── camera-check/                       # Local Optima Vision Flask/Socket.IO server
+│   │   └── visual-explanation/                 # Local Flask Vision server & .env.example
+│   └── tests/                                  # Backend API, security & proxy tests
+└── frontend/
+    ├── index.html                              # Main pearl-white Argus.AI dashboard & SOS/Profile modals
+    ├── assets/
+    │   ├── css/                                # Companion, intro stage, profile & SOS styles
+    │   ├── img/                                # Robot & UI images
+    │   ├── js/                                 # Shared UI, voice profile, SOS, controller & NightVisionCore
+    │   ├── screenshots/                        # Verified desktop & mobile UI screenshots
+    │   └── svg/                                # README diagrams & banners
+    ├── modules/                                # Seven independent assistive browser modules
+    │   ├── camera-check/                       # Optima Vision / PathGuide camera check
+    │   ├── night-vision/                       # Night Vision & PathGuide navigation
+    │   ├── object-detection/                   # TensorFlow.js COCO-SSD Object Detection Pro
+    │   ├── queue-detection/                    # Queue Detector & personal-distance guidance
+    │   ├── staircase-detection/                # Staircase Detection (NVIDIA Vision AI)
+    │   └── visual-explanation/                 # VisionAid AI (Scene, Medicine & OCR)
+    └── tests/                                  # Frontend UI, voice, module & accessibility regression tests
 ```
 
 ---
@@ -175,8 +172,8 @@ Assistive-vision-system/
 ## 10. Installation and Setup
 
 ### Prerequisites
-- **Node.js 18+** (for running tests and Vercel serverless functions)
-- **Python 3.9+** (only needed if running `launcher.py` / local Flask backends)
+- **Node.js 20+** (for running tests and Vercel serverless functions)
+- **Python 3.9+** (only needed if running `backend/python/launcher.py` / local Flask backends)
 - Modern browser with WebRTC camera and Web Speech API support (Chrome or Edge recommended)
 
 ### 1. Clone the Repository
@@ -186,7 +183,7 @@ cd SmartNav
 ```
 
 ### 2. Configure Environment Variables (Do Not Commit `.env`)
-Copy [`Visual Explanation/Visual Explanation/.env.example`](Visual%20Explanation/Visual%20Explanation/.env.example) to `.env` locally (or configure in **Vercel → Project → Settings → Environment Variables**):
+Copy [`backend/python/visual-explanation/.env.example`](backend/python/visual-explanation/.env.example) to `.env` locally (or configure in **Vercel → Project → Settings → Environment Variables**):
 
 ```env
 NVIDIA_API_KEY=your_nvidia_nim_api_key
@@ -202,8 +199,8 @@ npx vercel dev
 ```
 Or to run the local Python hub launcher (for local Flask tools):
 ```bash
-pip install -r "Visual Explanation/Visual Explanation/requirements.txt"
-python3 launcher.py
+pip install -r backend/python/visual-explanation/requirements.txt
+python3 backend/python/launcher.py
 ```
 
 ---
@@ -252,13 +249,13 @@ python3 launcher.py
 
 Run the complete automated test suite using Node's built-in test runner:
 ```bash
-node --test tests/*.test.js
+npm --prefix backend test
 ```
 
 Verified execution results cover:
-- **Voice & Companion Controller (`tests/companion-ui.test.js`):** Wake word (`"Hey Argus"`), personalized greeting, EN/TE/HI command normalization and natural-language routing across all 6 modules, Emergency SOS trigger, profile sync, and route verification against `vercel.json`.
-- **Profile Core & DOM Integration (`tests/voice-profile.test.js`, `tests/profile-dom-integration.test.js`):** Storage persistence, E.164 validation, voice state machine, confirmation phrases, and speech synthesis selection.
-- **Serverless APIs (`tests/vision-api.test.js`, `tests/sos-api.test.js`):** CORS preflight, input validation, live NVIDIA NIM vision inference, SOS Test Mode, and missing-credential guards.
+- **Voice & Companion Controller (`frontend/tests/companion-ui.test.js`):** Wake word (`"Hey Argus"`), personalized greeting, EN/TE/HI command normalization and natural-language routing across all modules, Emergency SOS trigger, profile sync, and route verification against `vercel.json`.
+- **Profile Core & DOM Integration (`frontend/tests/voice-profile.test.js`, `frontend/tests/profile-dom-integration.test.js`):** Storage persistence, E.164 validation, voice state machine, confirmation phrases, and speech synthesis selection.
+- **Serverless APIs (`backend/tests/vision-api.test.js`, `backend/tests/sos-api.test.js`, `backend/tests/voice-intent-api.test.js`, `backend/tests/staircase-api.test.js`):** CORS preflight, input validation, live NVIDIA NIM vision inference, SOS Test Mode, and missing-credential guards.
 
 ---
 
@@ -282,13 +279,13 @@ Verified execution results cover:
 
 | Desktop Companion Dashboard | Mobile Companion View |
 | :---: | :---: |
-| ![Argus.AI Desktop Dashboard](assets/screenshots/companion_ui_desktop.png) | ![Argus.AI Mobile Dashboard](assets/screenshots/companion_ui_mobile.png) |
+| ![Argus.AI Desktop Dashboard](frontend/assets/screenshots/companion_ui_desktop.png) | ![Argus.AI Mobile Dashboard](frontend/assets/screenshots/companion_ui_mobile.png) |
 
 <div align="center">
-  <img src="assets/argus_vision_demo.svg" alt="Argus.AI Interactive Vision Overview" width="100%" />
+  <img src="frontend/assets/svg/argus_vision_demo.svg" alt="Argus.AI Interactive Vision Overview" width="100%" />
 </div>
 
-*Note on module screenshots:* Real dashboard screenshots (`companion_ui_desktop.png` and `companion_ui_mobile.png`) are included above; dedicated static screenshot files for the individual camera submodules (`Object Detection Pro`, `VisionAid AI`, `Queue Detector`, `Night Vision`, `Optima Vision`) are not stored in `assets/screenshots/` and can be tested live at [https://smartnav-eight.vercel.app](https://smartnav-eight.vercel.app).
+*Note on module screenshots:* Real dashboard screenshots (`companion_ui_desktop.png` and `companion_ui_mobile.png`) are included above; dedicated static screenshot files for the individual camera submodules (`Object Detection Pro`, `VisionAid AI`, `Queue Detector`, `Night Vision`, `Optima Vision`) are not stored in `frontend/assets/screenshots/` and can be tested live at [https://smartnav-eight.vercel.app](https://smartnav-eight.vercel.app).
 
 ### Reproducible Judge Demonstration Steps
 1. Open [https://smartnav-eight.vercel.app](https://smartnav-eight.vercel.app) in Google Chrome.
@@ -303,10 +300,10 @@ Verified execution results cover:
 ## 15. Security
 
 - **No committed secrets:** `.env` files are excluded via `.gitignore` and verified absent from Git history.
-- **Origin-validated CORS:** `/api/vision` and `/api/sos` enforce an explicit origin allowlist (`smartnav-eight.vercel.app`, `localhost`, `127.0.0.1`, and optional `ALLOWED_ORIGINS` env var) via [`api/_security.js`](api/_security.js) instead of wildcard `*`.
+- **Origin-validated CORS:** `/api/vision` and `/api/sos` enforce an explicit origin allowlist (`smartnav-eight.vercel.app`, `localhost`, `127.0.0.1`, and optional `ALLOWED_ORIGINS` env var) via [`backend/api/_security.js`](backend/api/_security.js) instead of wildcard `*`.
 - **Rate limiting & duplicate SOS guard:** `/api/vision` limits bursts (25 req/min per IP) and `/api/sos` limits requests (10 req/min per IP) plus enforces a 60-second per-recipient cooldown for live WhatsApp SOS dispatches (`429 Too Many Requests`).
 - **Server-side API isolation:** `NVIDIA_API_KEY`, `TWILIO_ACCOUNT_SID`, and `TWILIO_AUTH_TOKEN` are read exclusively in `/api/vision` and `/api/sos`.
-- **Input & payload guards:** `/api/vision` enforces base64 `data:image/` format validation and a 10 MB payload limit; `/api/sos` enforces strict E.164 phone validation; `Camera Check/app.py` uses `send_from_directory` to prevent path traversal.
+- **Input & payload guards:** `/api/vision` enforces base64 `data:image/` format validation and a 10 MB payload limit; `/api/sos` enforces strict E.164 phone validation; `backend/python/camera-check/app.py` uses `send_from_directory` to prevent path traversal.
 - **Sanitized errors:** API error responses avoid returning stack traces or server credentials.
 
 ---
@@ -316,7 +313,7 @@ Verified execution results cover:
 - **Browser compatibility:** Web Speech API (`SpeechRecognition`) works best in Chromium-based browsers (Chrome, Edge); Safari/Firefox have partial or no recognition support.
 - **Camera & HTTPS:** WebRTC `getUserMedia` requires HTTPS (provided on Vercel) or `localhost` and explicit user camera permission.
 - **Network dependency:** VisionAid AI cloud multimodal inference (`NVIDIA NIM`) and live WhatsApp SOS (`Twilio`) require internet connectivity and configured Vercel environment variables (local COCO-SSD acts as an offline object fallback).
-- **Local Python tools:** `launcher.py` and the Flask apps in `Camera Check/app.py` and `Visual Explanation/Visual Explanation/app.py` are for local Python execution and do not run inside Vercel's static + Node.js runtime.
+- **Local Python tools:** `backend/python/launcher.py` and the Flask apps in `backend/python/camera-check/app.py` and `backend/python/visual-explanation/app.py` are for local Python execution and do not run inside Vercel's static + Node.js runtime.
 
 ---
 
