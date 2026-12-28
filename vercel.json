@@ -1,61 +1,35 @@
 {
-  "cleanUrls": false,
-  "rewrites": [
-    {
-      "source": "/visual-explanation",
-      "destination": "/Visual Explanation/index.html"
-    },
-    {
-      "source": "/visual-explanation/",
-      "destination": "/Visual Explanation/index.html"
-    },
-    {
-      "source": "/camera-check",
-      "destination": "/Camera Check/index.html"
-    },
-    {
-      "source": "/camera-check/",
-      "destination": "/Camera Check/index.html"
-    },
-    {
-      "source": "/night-vision",
-      "destination": "/Night-Vision/index.html"
-    },
-    {
-      "source": "/night-vision/",
-      "destination": "/Night-Vision/index.html"
-    },
-    {
-      "source": "/queue-detection",
-      "destination": "/queue-detection/index.html"
-    },
-    {
-      "source": "/queue-detection/",
-      "destination": "/queue-detection/index.html"
-    },
-    {
-      "source": "/object-detection",
-      "destination": "/object-detection-pro/index.html"
-    },
-    {
-      "source": "/object-detection/",
-      "destination": "/object-detection-pro/index.html"
-    },
-    {
-      "source": "/object-detection-pro",
-      "destination": "/object-detection-pro/index.html"
-    },
-    {
-      "source": "/object-detection-pro/",
-      "destination": "/object-detection-pro/index.html"
-    },
-    {
-      "source": "/staircase-detection",
-      "destination": "/staircase-detection/index.html"
-    },
-    {
-      "source": "/staircase-detection/",
-      "destination": "/staircase-detection/index.html"
-    }
+  "version": 2,
+  "builds": [
+    { "src": "backend/api/config.js", "use": "@vercel/node" },
+    { "src": "backend/api/sos.js", "use": "@vercel/node" },
+    { "src": "backend/api/vision.js", "use": "@vercel/node" },
+    { "src": "backend/api/voice-intent.js", "use": "@vercel/node" },
+    { "src": "backend/api/staircase/analyze.js", "use": "@vercel/node" },
+    { "src": "frontend/index.html", "use": "@vercel/static" },
+    { "src": "frontend/assets/**", "use": "@vercel/static" },
+    { "src": "frontend/modules/**", "use": "@vercel/static" }
+  ],
+  "routes": [
+    { "src": "^/api/config$", "dest": "/backend/api/config.js" },
+    { "src": "^/api/sos$", "dest": "/backend/api/sos.js" },
+    { "src": "^/api/vision$", "dest": "/backend/api/vision.js" },
+    { "src": "^/api/voice-intent$", "dest": "/backend/api/voice-intent.js" },
+    { "src": "^/api/staircase/analyze$", "dest": "/backend/api/staircase/analyze.js" },
+    { "src": "^/$", "dest": "/frontend/index.html" },
+    { "src": "^/index\\.html$", "dest": "/frontend/index.html" },
+    { "src": "^/assets/(.*)$", "dest": "/frontend/assets/$1" },
+    { "src": "^/modules/(.*)$", "dest": "/frontend/modules/$1" },
+    { "src": "^/visual-explanation(?:/index\\.html)?/?$", "dest": "/frontend/modules/visual-explanation/index.html" },
+    { "src": "^/Visual(?:%20|\\s)Explanation(?:/index\\.html)?/?$", "dest": "/frontend/modules/visual-explanation/index.html" },
+    { "src": "^/camera-check(?:/index\\.html)?/?$", "dest": "/frontend/modules/camera-check/index.html" },
+    { "src": "^/Camera(?:%20|\\s)Check(?:/index\\.html)?/?$", "dest": "/frontend/modules/camera-check/index.html" },
+    { "src": "^/night-vision(?:/index\\.html)?/?$", "dest": "/frontend/modules/night-vision/index.html" },
+    { "src": "^/Night-Vision(?:/index\\.html)?/?$", "dest": "/frontend/modules/night-vision/index.html" },
+    { "src": "^/queue-detection(?:/index\\.html)?/?$", "dest": "/frontend/modules/queue-detection/index.html" },
+    { "src": "^/object-detection(?:/index\\.html)?/?$", "dest": "/frontend/modules/object-detection/index.html" },
+    { "src": "^/object-detection-pro(?:/index\\.html)?/?$", "dest": "/frontend/modules/object-detection/index.html" },
+    { "src": "^/staircase-detection(?:/index\\.html)?/?$", "dest": "/frontend/modules/staircase-detection/index.html" },
+    { "src": "^/frontend/(.*)$", "dest": "/frontend/$1" }
   ]
 }
