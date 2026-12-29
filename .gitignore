@@ -13,3 +13,14 @@ node_modules/
 dist/
 build/
 *.log
+
+# Offline Spatial Awareness raw OSM archives, temp files, and generated datasets
+osm-downloads/
+spatial-datasets/
+*.osm.pbf
+*.shp.zip
+*.gpkg.zip
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.spatial-tmp/

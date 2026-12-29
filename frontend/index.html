@@ -22,6 +22,7 @@
     <!-- Argus Single-Page Companion Interface Styles (Cream-White & Premium Orange) -->
     <link rel="stylesheet" href="assets/css/companion-ui.css">
     <link rel="stylesheet" href="assets/css/sos-modal.css">
+    <link rel="stylesheet" href="spatial-awareness/ui/spatialSettings.css">
     <script>
         (function () {
             try {
@@ -533,6 +534,26 @@
 
     <!-- Argus Companion Controller -->
     <script src="assets/js/companion-controller.js"></script>
+
+    <!-- Offline Spatial Awareness (Isolated & Independently Disableable) -->
+    <script src="spatial-awareness/config/spatialConfig.js"></script>
+    <script src="spatial-awareness/engine/distanceCalculator.js"></script>
+    <script src="spatial-awareness/engine/bearingCalculator.js"></script>
+    <script src="spatial-awareness/engine/spatialSearch.js"></script>
+    <script src="spatial-awareness/engine/landmarkDetector.js"></script>
+    <script src="spatial-awareness/location/locationFilter.js"></script>
+    <script src="spatial-awareness/location/headingProvider.js"></script>
+    <script src="spatial-awareness/location/locationProvider.js"></script>
+    <script src="spatial-awareness/audio/priorityManager.js"></script>
+    <script src="spatial-awareness/audio/announcementQueue.js"></script>
+    <script src="spatial-awareness/audio/announcementManager.js"></script>
+    <script src="spatial-awareness/data/spatialRepository.js"></script>
+    <script src="spatial-awareness/data/regionManager.js"></script>
+    <script src="spatial-awareness/data/datasetManager.js"></script>
+    <script src="spatial-awareness/services/spatialAwarenessService.js"></script>
+    <script src="spatial-awareness/ui/regionDownloader.js"></script>
+    <script src="spatial-awareness/ui/spatialSettings.js"></script>
+    <script src="spatial-awareness/ui/spatialBootstrap.js"></script>
 </body>
 
 </html>

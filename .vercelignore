@@ -1,0 +1,12 @@
+.git
+osm-downloads
+spatial-datasets
+.spatial-tmp
+backend/node_modules
+backend/python
+backend/tests
+frontend/tests
+*.osm.pbf
+*.shp.zip
+*.gpkg.zip
+*.sqlite
