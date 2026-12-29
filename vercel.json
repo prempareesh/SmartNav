@@ -34,6 +34,7 @@
     { "src": "^/object-detection(?:/index\\.html)?/?$", "dest": "/frontend/modules/object-detection/index.html" },
     { "src": "^/object-detection-pro(?:/index\\.html)?/?$", "dest": "/frontend/modules/object-detection/index.html" },
     { "src": "^/staircase-detection(?:/index\\.html)?/?$", "dest": "/frontend/modules/staircase-detection/index.html" },
+    { "src": "^/live-navigation(?:/index\\.html)?/?$", "dest": "/frontend/modules/live-navigation/index.html" },
     { "src": "^/frontend/(.*)$", "dest": "/frontend/$1" }
   ]
 }

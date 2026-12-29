@@ -1,0 +1,174 @@
+/**
+ * Automated Test Suite for Argus.AI Live Navigation Module
+ * Verifies:
+ * - Joined-word normalization ("railwaystation" -> "railway station", "busstop" -> "bus stop")
+ * - Uber/Rapido-style polyline interpolation & bearing math for blind-user avatar animation
+ * - Strict PrioritySpeechQueue preemption (Safety > Navigation > Landmarks) with zero overlap
+ * - Multilingual obstacle warning & landmark announcement formatting (EN / TE / HI)
+ * - Voice launch routing in companion-controller.js ("Hey Argus, navigate to railwaystation")
+ * - Complete protection of existing 6 module commands ("Open PathGuide", "Open Object Detection", etc.)
+ * - Vercel route & static asset existence for /live-navigation
+ */
+
+const { test, describe } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const LiveNav = require('../modules/live-navigation/app.js');
+
+function loadCompanionController() {
+  const code = fs.readFileSync(path.join(__dirname, '../assets/js/companion-controller.js'), 'utf8');
+  const navUrls = [];
+  const spoken = [];
+  const mockWin = {
+    location: { href: 'http://localhost:3000/?nointro=1' },
+    document: { readyState: 'loading', addEventListener: () => {}, getElementById: () => null },
+    fetch: null,
+    argusSpatialService: null
+  };
+  const fn = new Function('window', 'document', 'root', code);
+  fn(mockWin, mockWin.document, mockWin);
+  const comp = mockWin.argusCompanion;
+  comp.speechService = {
+    speak: (text, cb) => { spoken.push(text); if (cb) cb(); },
+    isSupported: () => true
+  };
+  comp._speakAndExecuteRoute = (_route, msg, url) => {
+    spoken.push(msg);
+    navUrls.push(url || (_route && _route.url));
+  };
+  return { comp, mockWin, navUrls, spoken };
+}
+
+describe('Live Navigation Module Suite', () => {
+
+  test('1. Normalizes joined speech tokens like railwaystation and busstop', () => {
+    assert.equal(LiveNav.normalizeDestinationQuery('railwaystation'), 'railway station');
+    assert.equal(LiveNav.normalizeDestinationQuery('Nellore railwaystation.'), 'Nellore railway station');
+    assert.equal(LiveNav.normalizeDestinationQuery('busstop'), 'bus stop');
+    assert.equal(LiveNav.normalizeDestinationQuery('policestation'), 'police station');
+    assert.equal(LiveNav.normalizeDestinationQuery('metrostation'), 'metro station');
+  });
+
+  test('2. Interpolates blind-user avatar smoothly along route polyline with bearing', () => {
+    const pts = [
+      { lat: 14.4400, lon: 79.9800 },
+      { lat: 14.4450, lon: 79.9800 }, // north
+      { lat: 14.4450, lon: 79.9850 }  // east
+    ];
+    const { cumulative, totalMeters } = LiveNav.buildCumulativeDistances(pts);
+    assert.ok(totalMeters > 1000 && totalMeters < 1200);
+
+    const start = LiveNav.interpolateAlongRoute(pts, cumulative, 0);
+    assert.equal(start.lat, pts[0].lat);
+    assert.ok(Math.abs(start.bearingDeg - 0) < 2, `Expected north bearing ~0, got ${start.bearingDeg}`);
+
+    const midSecond = LiveNav.interpolateAlongRoute(pts, cumulative, cumulative[1] + 200);
+    assert.equal(midSecond.segmentIndex, 1);
+    assert.ok(Math.abs(midSecond.bearingDeg - 90) < 2, `Expected east bearing ~90, got ${midSecond.bearingDeg}`);
+
+    const end = LiveNav.interpolateAlongRoute(pts, cumulative, totalMeters + 50);
+    assert.equal(end.lat, pts[2].lat);
+    assert.equal(end.lon, pts[2].lon);
+  });
+
+  test('3. PrioritySpeechQueue lets SAFETY preempt LANDMARK immediately with zero overlap', () => {
+    let now = 1000;
+    let cancels = 0;
+    const activeStarts = [];
+    const callbacks = [];
+
+    const q = new LiveNav.PrioritySpeechQueue({
+      nowFn: () => now,
+      cancelFn: () => { cancels++; },
+      speakFn: (entry, done) => {
+        activeStarts.push(`${entry.tag}:${entry.text}`);
+        callbacks.push(done);
+      }
+    });
+
+    q.enqueue({ text: 'Apollo Hospital 120m right.', tier: LiveNav.TIER.LANDMARK, tag: 'LANDMARK' });
+    assert.equal(activeStarts.length, 1);
+    assert.equal(cancels, 0);
+
+    // Person ahead (SAFETY tier) arrives while landmark is speaking -> preempts immediately!
+    q.enqueue({
+      text: 'Caution! Person very close ahead.',
+      tier: LiveNav.TIER.SAFETY,
+      tag: 'SAFETY',
+      dedupeKey: 'obs-person-ahead-c',
+      cooldownMs: 4500
+    });
+    assert.equal(cancels, 1);
+    assert.equal(activeStarts[1], 'SAFETY:Caution! Person very close ahead.');
+
+    // Duplicate spam within cooldown is suppressed
+    const accepted = q.enqueue({
+      text: 'Caution! Person very close ahead.',
+      tier: LiveNav.TIER.SAFETY,
+      tag: 'SAFETY',
+      dedupeKey: 'obs-person-ahead-c',
+      cooldownMs: 4500
+    });
+    assert.equal(accepted, false);
+
+    // Allowed again after cooldown
+    now += 5000;
+    callbacks[1]();
+    const acceptedAfter = q.enqueue({
+      text: 'Caution! Person very close ahead.',
+      tier: LiveNav.TIER.SAFETY,
+      tag: 'SAFETY',
+      dedupeKey: 'obs-person-ahead-c',
+      cooldownMs: 4500
+    });
+    assert.equal(acceptedAfter, true);
+  });
+
+  test('4. Formats obstacle warnings and landmarks in English, Telugu, and Hindi', () => {
+    assert.match(LiveNav.formatObstacleSpeech('person', 'ahead', true, 'en'), /Person very close ahead/i);
+    assert.match(LiveNav.formatObstacleSpeech('person', 'ahead', true, 'te'), /వ్యక్తి/);
+    assert.match(LiveNav.formatObstacleSpeech('person', 'ahead', true, 'hi'), /व्यक्ति/);
+
+    assert.match(LiveNav.formatLandmarkSpeech({ name: 'City Hospital', category: 'hospital' }, 120, 'on your right', 'en'), /City Hospital.*120 m.*on your right/i);
+    assert.match(LiveNav.formatLandmarkSpeech({ name: 'సిటీ ఆసుపత్రి', category: 'hospital' }, 120, 'మీ కుడి వైపు', 'te'), /సిటీ ఆసుపత్రి/);
+    assert.match(LiveNav.formatLandmarkSpeech({ name: 'सिटी अस्पताल', category: 'hospital' }, 120, 'आपकी दाईं ओर', 'hi'), /सिटी अस्पताल/);
+  });
+
+  test('5. Companion voice launch handles "navigate to railwaystation" & protects existing 6 modules', async () => {
+    const { comp, navUrls } = loadCompanionController();
+
+    assert.equal(comp._extractNavigationDestination('navigate to railwaystation'), 'railway station');
+    assert.equal(comp._extractNavigationDestination('take me to Apollo Hospital'), 'Apollo Hospital');
+    assert.equal(comp._extractNavigationDestination('guide me to the nearest busstop'), 'bus stop');
+    assert.equal(comp._extractNavigationDestination('navigate north'), 'north');
+
+    // Existing module names must NEVER be hijacked
+    assert.equal(comp._extractNavigationDestination('navigate to PathGuide'), null);
+    assert.equal(comp._extractNavigationDestination('go to Night Vision'), null);
+    assert.equal(comp._extractNavigationDestination('open Object Detection'), null);
+    assert.equal(comp._extractNavigationDestination('stop navigation'), null);
+
+    // End-to-end voice command launches Live Navigation map with normalized query
+    comp.processVoiceCommand('navigate to railwaystation');
+    assert.equal(navUrls.length, 1);
+    assert.match(navUrls[0], /\/modules\/live-navigation\/index\.html\?destination=railway%20station&lang=en/);
+
+    // Natural wake-word remainder also launches Live Navigation even if Spatial toggle is OFF
+    navUrls.length = 0;
+    const natRes = await comp.processNaturalVoiceCommand('navigate to railwaystation');
+    assert.deepEqual(natRes, { liveNavigationLaunched: true });
+    assert.equal(navUrls.length, 1);
+    assert.match(navUrls[0], /destination=railway%20station/);
+  });
+
+  test('6. Live Navigation files and vercel.json alias route exist', () => {
+    const rootDir = path.join(__dirname, '../..');
+    assert.ok(fs.existsSync(path.join(rootDir, 'frontend/modules/live-navigation/index.html')));
+    assert.ok(fs.existsSync(path.join(rootDir, 'frontend/modules/live-navigation/style.css')));
+    assert.ok(fs.existsSync(path.join(rootDir, 'frontend/modules/live-navigation/app.js')));
+    const vercel = JSON.parse(fs.readFileSync(path.join(rootDir, 'vercel.json'), 'utf8'));
+    assert.ok(vercel.routes.some((r) => r.dest === '/frontend/modules/live-navigation/index.html'));
+  });
+});
