@@ -10,7 +10,8 @@
     { "src": "frontend/sw.js", "use": "@vercel/static" },
     { "src": "frontend/assets/**", "use": "@vercel/static" },
     { "src": "frontend/modules/**", "use": "@vercel/static" },
-    { "src": "frontend/spatial-awareness/**", "use": "@vercel/static" }
+    { "src": "frontend/spatial-awareness/**", "use": "@vercel/static" },
+    { "src": "frontend/spatial-datasets/**", "use": "@vercel/static" }
   ],
   "routes": [
     { "src": "^/api/config$", "dest": "/backend/api/config.js" },
@@ -24,6 +25,7 @@
     { "src": "^/assets/(.*)$", "dest": "/frontend/assets/$1" },
     { "src": "^/modules/(.*)$", "dest": "/frontend/modules/$1" },
     { "src": "^/spatial-awareness/(.*)$", "dest": "/frontend/spatial-awareness/$1" },
+    { "src": "^/spatial-datasets/(.*)$", "dest": "/frontend/spatial-datasets/$1" },
     { "src": "^/visual-explanation(?:/index\\.html)?/?$", "dest": "/frontend/modules/visual-explanation/index.html" },
     { "src": "^/Visual(?:%20|\\s)Explanation(?:/index\\.html)?/?$", "dest": "/frontend/modules/visual-explanation/index.html" },
     { "src": "^/camera-check(?:/index\\.html)?/?$", "dest": "/frontend/modules/camera-check/index.html" },

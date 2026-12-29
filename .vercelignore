@@ -1,6 +1,6 @@
 .git
 osm-downloads
-spatial-datasets
+/spatial-datasets
 .spatial-tmp
 backend/node_modules
 backend/python

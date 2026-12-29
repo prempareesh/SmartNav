@@ -168,7 +168,49 @@ describe('Live Navigation Module Suite', () => {
     assert.ok(fs.existsSync(path.join(rootDir, 'frontend/modules/live-navigation/index.html')));
     assert.ok(fs.existsSync(path.join(rootDir, 'frontend/modules/live-navigation/style.css')));
     assert.ok(fs.existsSync(path.join(rootDir, 'frontend/modules/live-navigation/app.js')));
+    const html = fs.readFileSync(path.join(rootDir, 'frontend/modules/live-navigation/index.html'), 'utf8');
+    assert.match(html, /maplibre-gl/);
+    assert.match(html, /night-vision-core\.js/);
+    assert.match(html, /coco-ssd/);
+    assert.ok(fs.existsSync(path.join(rootDir, 'frontend/spatial-datasets/manifest.json')));
+    assert.ok(fs.existsSync(path.join(rootDir, 'frontend/spatial-datasets/andhra-pradesh-in.json.gz')));
     const vercel = JSON.parse(fs.readFileSync(path.join(rootDir, 'vercel.json'), 'utf8'));
     assert.ok(vercel.routes.some((r) => r.dest === '/frontend/modules/live-navigation/index.html'));
+    assert.ok(vercel.routes.some((r) => r.dest === '/frontend/spatial-datasets/$1'));
+  });
+
+  test('7. Gemini pathguide classification for "navigate to railway station" launches Live Navigation, not bare PathGuide Pro', async () => {
+    const { comp, navUrls } = loadCompanionController();
+
+    const destIntent = {
+      intent: 'navigation',
+      targetModule: 'pathguide',
+      confidence: 0.96,
+      detectedLanguage: 'en',
+      responseLanguage: 'en',
+      transcript: 'Hey Argus, navigate to railway station',
+      response: 'Starting navigation.'
+    };
+    const validated1 = comp._validateClientIntent(destIntent);
+    const res1 = await comp._executeIntentResult(validated1, validated1.transcript, null);
+    assert.equal(res1.liveNavigationLaunched, true);
+    assert.equal(navUrls.length, 1);
+    assert.match(navUrls[0], /\/modules\/live-navigation\/index\.html\?destination=railway%20station&lang=en/);
+
+    // Explicit PathGuide Pro request without a destination still opens PathGuide Pro!
+    navUrls.length = 0;
+    const modIntent = {
+      intent: 'navigation',
+      targetModule: 'pathguide',
+      confidence: 0.95,
+      detectedLanguage: 'en',
+      responseLanguage: 'en',
+      transcript: 'Open PathGuide Pro',
+      response: 'Starting PathGuide Pro.'
+    };
+    const validated2 = comp._validateClientIntent(modIntent);
+    await comp._executeIntentResult(validated2, validated2.transcript, null);
+    assert.equal(navUrls.length, 1);
+    assert.equal(navUrls[0], './modules/night-vision/index.html');
   });
 });

@@ -1740,14 +1740,17 @@
       if (/\b(stop|cancel|end|quit)\s+(offline\s+)?navigation\b/i.test(q)) return null;
 
       const navMatch =
-        q.match(/^(?:please\s+|can you\s+|could you\s+)?(?:navigate|take\s+me|guide\s+me|walk|head|go|route\s+me|show\s+(?:me\s+)?(?:the\s+)?(?:route|way|map|directions)|give\s+(?:me\s+)?directions)\s+(?:to|towards|toward|into)\s+(.+)$/i) ||
-        q.match(/^(?:please\s+)?(?:navigate|head|go)\s+(north[\s-]?east|north[\s-]?west|south[\s-]?east|south[\s-]?west|north|south|east|west)\b/i) ||
+        q.match(/(?:^|\b)(?:navigate|take\s+me|guide\s+me|walk|head|go|route\s+me|show\s+(?:me\s+)?(?:the\s+)?(?:route|way|map|directions)|find\s+(?:the\s+)?(?:route|way|directions)|give\s+(?:me\s+)?directions|direct\s+me)\s+(?:to|towards|toward|into)\s+(.+)$/i) ||
+        q.match(/(?:^|\b)(?:please\s+)?(?:navigate|head|go)\s+(north[\s-]?east|north[\s-]?west|south[\s-]?east|south[\s-]?west|north|south|east|west)\b/i) ||
         q.match(/^(.+?)\s+(?:కు\s*దారి\s*చూపు|కు\s*వెళ్ళు|కి\s*దారి|కు\s*తీసుకెళ్ళు)/i) ||
         q.match(/^(.+?)\s+(?:का\s*रास्ता\s*बताओ|जाना\s*है|ले\s*चलो|की\s*ओर\s*चलो)/i);
 
       if (!navMatch || !navMatch[1]) return null;
 
-      let dest = navMatch[1].replace(/^(?:(?:the|my|a|an|nearest|closest|nearby)\s+)+/i, '').trim();
+      let dest = navMatch[1]
+        .replace(/^(?:(?:the|my|a|an|nearest|closest|nearby)\s+)+/i, '')
+        .replace(/\s+(?:please|now|from\s+here|for\s+me|right\s+now)$/i, '')
+        .trim();
       if (!dest) return null;
 
       // Never intercept the existing 6 module names
@@ -2128,6 +2131,12 @@
       if (!targetRoute) {
         if (spokenTranscript) this.processVoiceCommand(spokenTranscript);
         return null;
+      }
+
+      // Crucial: If Gemini classified a destination/direction request (e.g. "navigate to railway station")
+      // as "pathguide", launch the Live Navigation animated route map instead of bare PathGuide Pro!
+      if (targetRoute.id === 'pathguide' && spokenTranscript && this._tryLiveNavigationLaunch(spokenTranscript)) {
+        return { ...validIntent, liveNavigationLaunched: true };
       }
 
       const targetUrl = this._buildTargetUrlForIntent(targetRoute, validIntent, spokenTranscript);

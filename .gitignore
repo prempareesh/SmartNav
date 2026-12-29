@@ -14,9 +14,9 @@ dist/
 build/
 *.log
 
-# Offline Spatial Awareness raw OSM archives, temp files, and generated datasets
+# Offline Spatial Awareness raw OSM archives, temp files, and heavy SQLite packs
 osm-downloads/
-spatial-datasets/
+/spatial-datasets/
 *.osm.pbf
 *.shp.zip
 *.gpkg.zip

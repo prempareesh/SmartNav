@@ -454,20 +454,21 @@
       this.arrived = false;
       this.navActive = false;
 
-      // Map state
+      // Map state (MapLibre GL JS + OpenFreeMap vector tiles, zero API key; Canvas fallback offline)
       this.map = null;
+      this.mapLoaded = false;
+      this.pendingRouteDraw = false;
+      this.pendingLandmarkDraw = false;
       this.useCanvasMap = false;
       this.userMarker = null;
       this.destMarker = null;
-      this.traveledLine = null;
-      this.remainingLine = null;
-      this.remainingDashLine = null;
       this.landmarkMarkers = new Map();
 
-      // Offline SpatialAwarenessService instance (read-only access to IndexedDB packs)
+      // Offline SpatialAwarenessService instance (auto-loads bundled South India OSM packs)
       this.spatialService = null;
 
-      // Camera & COCO-SSD state
+      // Background PathGuide Pro (NightVisionCore) + Object Detection Pro (COCO-SSD)
+      this.nightVisionCore = null;
       this.cameraStream = null;
       this.cocoModel = null;
       this.detectTimer = null;
@@ -512,7 +513,7 @@
         'btn-simulate', 'btn-simulate-label', 'btn-camera-toggle', 'btn-landmark-toggle',
         'btn-voice-toggle', 'btn-stop-nav', 'camera-pip', 'pip-status-dot',
         'pip-collapse-btn', 'obstacle-video', 'obstacle-overlay', 'pip-alert-badge',
-        'pip-placeholder'
+        'pip-placeholder', 'pip-night-tag'
       ];
       for (const id of ids) {
         this.els[id] = document.getElementById(id);
@@ -611,33 +612,106 @@
     }
 
     _initMap() {
-      if (typeof root.L === 'object' && root.L && this.els['map']) {
+      if (typeof root.maplibregl === 'object' && root.maplibregl && this.els['map']) {
         try {
-          this.map = root.L.map(this.els['map'], {
-            zoomControl: false,
-            attributionControl: true
-          }).setView([14.4426, 79.9865], 14);
+          this.map = new root.maplibregl.Map({
+            container: this.els['map'],
+            style: 'https://tiles.openfreemap.org/styles/liberty', // Open-source GitHub OpenFreeMap, zero API key
+            center: [79.9865, 14.4426],
+            zoom: 14,
+            pitch: 42,
+            bearing: 0,
+            antialias: true
+          });
 
-          root.L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-            maxZoom: 19,
-            attribution: '&copy; OpenStreetMap &copy; CARTO'
-          }).addTo(this.map);
+          this.map.on('load', () => {
+            this.mapLoaded = true;
+            this._ensureMapRouteLayers();
+            if (this.pendingRouteDraw) {
+              this.pendingRouteDraw = false;
+              this._drawRouteOnMap();
+            }
+            if (this.pendingLandmarkDraw) {
+              this.pendingLandmarkDraw = false;
+              this._drawLandmarkMarkers();
+            }
+          });
 
           this.map.on('dragstart', () => {
             this.followUser = false;
           });
+
+          this.map.on('error', () => {
+            if (!this.mapLoaded) {
+              this._switchToCanvasFallback();
+            }
+          });
+
           this.useCanvasMap = false;
           return;
         } catch (e) {
           this.map = null;
         }
       }
-      // Graceful offline Canvas fallback when Leaflet CDN cannot load
+      this._switchToCanvasFallback();
+    }
+
+    _switchToCanvasFallback() {
+      if (this.map) {
+        try { this.map.remove(); } catch (e) {}
+        this.map = null;
+      }
+      this.mapLoaded = false;
       this.useCanvasMap = true;
       if (this.els['offline-map-canvas']) {
         this.els['offline-map-canvas'].classList.remove('hidden');
       }
       this._renderOfflineCanvasMap();
+    }
+
+    _ensureMapRouteLayers() {
+      if (!this.map || !this.mapLoaded) return;
+      const emptyLine = { type: 'Feature', geometry: { type: 'LineString', coordinates: [] }, properties: {} };
+
+      if (!this.map.getSource('argus-traveled')) {
+        this.map.addSource('argus-traveled', { type: 'geojson', data: emptyLine });
+        this.map.addLayer({
+          id: 'argus-traveled-line',
+          type: 'line',
+          source: 'argus-traveled',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#64748b', 'line-width': 6, 'line-opacity': 0.72 }
+        });
+      }
+      if (!this.map.getSource('argus-remaining')) {
+        this.map.addSource('argus-remaining', { type: 'geojson', data: emptyLine });
+        this.map.addLayer({
+          id: 'argus-remaining-casing',
+          type: 'line',
+          source: 'argus-remaining',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#ffffff', 'line-width': 11, 'line-opacity': 0.85 }
+        });
+        this.map.addLayer({
+          id: 'argus-remaining-line',
+          type: 'line',
+          source: 'argus-remaining',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#ea580c', 'line-width': 7, 'line-opacity': 0.96 }
+        });
+        this.map.addLayer({
+          id: 'argus-remaining-dash',
+          type: 'line',
+          source: 'argus-remaining',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': '#fff7ed',
+            'line-width': 2.5,
+            'line-dasharray': [1.5, 2.2],
+            'line-opacity': 0.92
+          }
+        });
+      }
     }
 
     async _initSpatialService() {
@@ -648,9 +722,38 @@
             storage: null
           });
           await this.spatialService.reloadInstalledDatasets();
+          // Automatically provision bundled South India OpenStreetMap packs on Vercel / localhost!
+          if (this.spatialService._loadedLandmarkCount === 0 && typeof this.spatialService.autoProvisionFromCatalog === 'function') {
+            await this.spatialService.autoProvisionFromCatalog('/spatial-datasets/manifest.json', [
+              'nellore-ap-in',
+              'andhra-pradesh-in',
+              'telangana-in',
+              'tamil-nadu-in'
+            ]);
+          }
         }
       } catch (e) {
         this.spatialService = null;
+      }
+      // Initialize real PathGuide Pro / NightVisionCore engine for simultaneous low-light boost
+      try {
+        if (typeof root.NightVisionCore === 'function' && !this.nightVisionCore) {
+          this.nightVisionCore = new root.NightVisionCore({
+            mode: 'AUTO',
+            onSpeechAnnounce: (msg) => {
+              if (!msg) return;
+              this.speechQueue.enqueue({
+                text: msg,
+                tier: TIER.NAV,
+                tag: 'PATHGUIDE',
+                dedupeKey: `nv-${msg.slice(0, 20)}`,
+                cooldownMs: 25000
+              });
+            }
+          });
+        }
+      } catch (e) {
+        this.nightVisionCore = null;
       }
     }
 
@@ -1133,105 +1236,93 @@
     }
 
     _drawRouteOnMap() {
-      if (this.useCanvasMap || !this.map || !root.L) {
+      if (this.useCanvasMap || !this.map || !root.maplibregl) {
         this._renderOfflineCanvasMap();
         return;
       }
+      if (!this.mapLoaded) {
+        this.pendingRouteDraw = true;
+        return;
+      }
 
-      const latLngs = this.routePoints.map((p) => [p.lat, p.lon]);
-      if (this.remainingLine) this.map.removeLayer(this.remainingLine);
-      if (this.remainingDashLine) this.map.removeLayer(this.remainingDashLine);
-      if (this.traveledLine) this.map.removeLayer(this.traveledLine);
-      if (this.destMarker) this.map.removeLayer(this.destMarker);
+      this._ensureMapRouteLayers();
+      const coords = this.routePoints.map((p) => [p.lon, p.lat]);
+      const traveledSrc = this.map.getSource('argus-traveled');
+      const remainingSrc = this.map.getSource('argus-remaining');
+      if (traveledSrc) traveledSrc.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [] }, properties: {} });
+      if (remainingSrc) remainingSrc.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: {} });
 
-      // Traveled polyline (muted slate)
-      this.traveledLine = root.L.polyline([], {
-        color: '#64748b',
-        weight: 6,
-        opacity: 0.72,
-        lineCap: 'round',
-        lineJoin: 'round'
-      }).addTo(this.map);
-
-      // Base remaining route (Argus orange)
-      this.remainingLine = root.L.polyline(latLngs, {
-        color: '#ea580c',
-        weight: 7,
-        opacity: 0.92,
-        lineCap: 'round',
-        lineJoin: 'round'
-      }).addTo(this.map);
-
-      // Animated dashed overlay (Uber/Rapido flow feel)
-      this.remainingDashLine = root.L.polyline(latLngs, {
-        color: '#ffffff',
-        weight: 2.5,
-        opacity: 0.9,
-        dashArray: '8, 12',
-        className: 'argus-route-dash'
-      }).addTo(this.map);
-
+      if (this.destMarker) {
+        this.destMarker.remove();
+        this.destMarker = null;
+      }
       if (this.routeTarget) {
-        const destIcon = root.L.divIcon({
-          className: 'argus-dest-marker-wrap',
-          iconSize: [40, 48],
-          iconAnchor: [20, 44],
-          html: `<div class="dest-pin-root"><div class="dest-pin-head"><div class="dest-pin-dot"></div></div><div class="dest-pin-shadow"></div></div>`
-        });
-        this.destMarker = root.L.marker([this.routeTarget.lat, this.routeTarget.lon], { icon: destIcon })
-          .addTo(this.map)
-          .bindTooltip(this.routeTarget.name, { direction: 'top', offset: [0, -36] });
+        const el = document.createElement('div');
+        el.className = 'dest-pin-root';
+        el.innerHTML = `<div class="dest-pin-head"><div class="dest-pin-dot"></div></div><div class="dest-pin-shadow"></div>`;
+        el.title = this.routeTarget.name;
+        this.destMarker = new root.maplibregl.Marker({ element: el, anchor: 'bottom' })
+          .setLngLat([this.routeTarget.lon, this.routeTarget.lat])
+          .addTo(this.map);
       }
 
       this._updateUserMarker(this.currentPos.lat, this.currentPos.lon, this.currentPos.headingDeg || 0);
 
       try {
-        const bounds = root.L.latLngBounds(latLngs);
-        this.map.fitBounds(bounds, { paddingTopLeft: [40, 120], paddingBottomRight: [40, 290], maxZoom: 17 });
+        const bounds = new root.maplibregl.LngLatBounds();
+        for (const c of coords) bounds.extend(c);
+        this.map.fitBounds(bounds, {
+          padding: { top: 120, bottom: 300, left: 45, right: 45 },
+          maxZoom: 17,
+          pitch: 42,
+          duration: 700
+        });
         this.hasCenteredOnce = true;
       } catch (e) {}
     }
 
     _drawLandmarkMarkers() {
-      if (this.useCanvasMap || !this.map || !root.L) {
+      if (this.useCanvasMap || !this.map || !root.maplibregl) {
         this._renderOfflineCanvasMap();
         return;
       }
+      if (!this.mapLoaded) {
+        this.pendingLandmarkDraw = true;
+        return;
+      }
       for (const m of this.landmarkMarkers.values()) {
-        this.map.removeLayer(m);
+        m.remove();
       }
       this.landmarkMarkers.clear();
 
       for (const lm of this.nearbyLandmarks) {
         const emoji = CATEGORY_EMOJI[lm.category] || '📍';
-        const icon = root.L.divIcon({
-          className: 'argus-lm-marker-wrap',
-          iconSize: [24, 24],
-          iconAnchor: [12, 12],
-          html: `<div class="lm-dot-chip" id="lm-chip-${lm.id}">${emoji}</div>`
-        });
-        const marker = root.L.marker([lm.lat, lm.lon], { icon })
-          .addTo(this.map)
-          .bindTooltip(lm.name, { direction: 'top', offset: [0, -10] });
+        const el = document.createElement('div');
+        el.className = 'lm-dot-chip';
+        el.id = `lm-chip-${lm.id}`;
+        el.textContent = emoji;
+        el.title = lm.name;
+        const marker = new root.maplibregl.Marker({ element: el, anchor: 'center' })
+          .setLngLat([lm.lon, lm.lat])
+          .addTo(this.map);
         this.landmarkMarkers.set(lm.id, marker);
       }
     }
 
     _updateUserMarker(lat, lon, headingDeg) {
-      if (this.useCanvasMap || !this.map || !root.L) {
+      if (this.useCanvasMap || !this.map || !root.maplibregl) {
         this._renderOfflineCanvasMap();
         return;
       }
       if (!this.userMarker) {
-        const userIcon = root.L.divIcon({
-          className: 'argus-user-marker-wrap',
-          iconSize: [58, 58],
-          iconAnchor: [29, 29],
-          html: createBlindUserAvatarHtml(headingDeg)
-        });
-        this.userMarker = root.L.marker([lat, lon], { icon: userIcon, zIndexOffset: 1000 }).addTo(this.map);
+        const wrap = document.createElement('div');
+        wrap.className = 'argus-user-marker-wrap';
+        wrap.innerHTML = createBlindUserAvatarHtml(headingDeg);
+        this.userMarker = new root.maplibregl.Marker({ element: wrap, anchor: 'center' })
+          .setLngLat([lon, lat])
+          .addTo(this.map);
       } else {
-        this.userMarker.setLatLng([lat, lon]);
+        this.userMarker.setLngLat([lon, lat]);
         const el = this.userMarker.getElement();
         if (el) {
           const cone = el.querySelector('.user-heading-cone');
@@ -1243,11 +1334,13 @@
     _centerMap(lat, lon, zoom) {
       if (!this.map) return;
       try {
-        if (zoom) {
-          this.map.setView([lat, lon], zoom, { animate: true });
-        } else {
-          this.map.panTo([lat, lon], { animate: true, duration: 0.45 });
+        const opts = { center: [lon, lat], duration: 400 };
+        if (zoom) opts.zoom = zoom;
+        if (this.isSimulating && this.currentPos && Number.isFinite(this.currentPos.headingDeg)) {
+          opts.bearing = this.currentPos.headingDeg;
+          opts.pitch = 50;
         }
+        this.map.easeTo(opts);
       } catch (e) {}
     }
 
@@ -1353,13 +1446,14 @@
       }
 
       // Update remaining vs traveled route line visually
-      if (!this.useCanvasMap && this.routePoints.length >= 2 && simSegmentIdx !== null) {
-        const traveled = this.routePoints.slice(0, simSegmentIdx + 1).map((p) => [p.lat, p.lon]);
-        traveled.push([pos.lat, pos.lon]);
-        const remaining = [[pos.lat, pos.lon], ...this.routePoints.slice(simSegmentIdx + 1).map((p) => [p.lat, p.lon])];
-        if (this.traveledLine) this.traveledLine.setLatLngs(traveled);
-        if (this.remainingLine) this.remainingLine.setLatLngs(remaining);
-        if (this.remainingDashLine) this.remainingDashLine.setLatLngs(remaining);
+      if (!this.useCanvasMap && this.mapLoaded && this.routePoints.length >= 2 && simSegmentIdx !== null) {
+        const traveled = this.routePoints.slice(0, simSegmentIdx + 1).map((p) => [p.lon, p.lat]);
+        traveled.push([pos.lon, pos.lat]);
+        const remaining = [[pos.lon, pos.lat], ...this.routePoints.slice(simSegmentIdx + 1).map((p) => [p.lon, p.lat])];
+        const traveledSrc = this.map.getSource('argus-traveled');
+        const remainingSrc = this.map.getSource('argus-remaining');
+        if (traveledSrc) traveledSrc.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: traveled }, properties: {} });
+        if (remainingSrc) remainingSrc.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: remaining }, properties: {} });
       }
 
       const distToDest = simSegmentIdx !== null
@@ -1602,7 +1696,20 @@
 
       this.isDetectingFrame = true;
       try {
-        const predictions = await this.cocoModel.detect(video, 5);
+        // Real PathGuide Pro / NightVisionCore luminance & adaptive gamma enhancement
+        let inferenceInput = video;
+        let nightActive = false;
+        if (this.nightVisionCore && typeof this.nightVisionCore.processFrame === 'function') {
+          const nvReport = this.nightVisionCore.processFrame(video);
+          nightActive = Boolean(nvReport && nvReport.isEnhancementActive);
+          if (nightActive && this.nightVisionCore.offscreenCanvas) {
+            inferenceInput = this.nightVisionCore.offscreenCanvas;
+          }
+          if (this.els['pip-night-tag']) {
+            this.els['pip-night-tag'].classList.toggle('hidden', !nightActive);
+          }
+        }
+        const predictions = await this.cocoModel.detect(inferenceInput, 5);
         const w = video.videoWidth;
         const h = video.videoHeight;
         if (overlay) {
@@ -1744,8 +1851,7 @@
       rec.onresult = (e) => {
         const transcript = e.results && e.results[0] && e.results[0][0] ? e.results[0][0].transcript : '';
         if (transcript) {
-          const cleaned = transcript.replace(/^(?:hey\s+argus[,\s]*)?(?:navigate|take me|guide me|go)\s+(?:to\s+)?/i, '').trim();
-          this.planAndStartNavigation(cleaned || transcript);
+          this._handleInMapVoiceCommand(transcript);
         }
       };
       rec.onend = () => {
@@ -1759,6 +1865,52 @@
       try { rec.start(); } catch (e) {}
     }
 
+    _handleInMapVoiceCommand(raw) {
+      const q = String(raw || '').replace(/^(?:hey\s+argus[,\s]*)/i, '').trim();
+      const lower = q.toLowerCase();
+      if (/\b(stop|cancel|end)\s+(?:navigation|route|walk)\b/i.test(lower)) {
+        this.stopNavigation();
+        return;
+      }
+      if (/\b(simulate|demo|preview)\s*(walk|route)?\b/i.test(lower)) {
+        this.startSimulation();
+        return;
+      }
+      if (/\b(guard|camera)\s+(off|stop|pause)\b/i.test(lower)) {
+        if (this.cameraGuardEnabled) this.toggleCameraGuard();
+        return;
+      }
+      if (/\b(guard|camera)\s+(on|start|resume)\b/i.test(lower)) {
+        if (!this.cameraGuardEnabled) this.toggleCameraGuard();
+        return;
+      }
+      if (/\bmute\b/i.test(lower)) {
+        this.voiceEnabled = false;
+        this.speechQueue.setMuted(true);
+        return;
+      }
+      if (/\bunmute\b/i.test(lower)) {
+        this.voiceEnabled = true;
+        this.speechQueue.setMuted(false);
+        this.speechQueue.enqueue({ text: 'Voice guidance resumed.', tier: TIER.NAV, tag: 'ROUTE' });
+        return;
+      }
+      if (/\b(back|home|dashboard|hub)\b/i.test(lower)) {
+        this.dispose();
+        window.location.href = '../../index.html?nointro=1';
+        return;
+      }
+      if (/\b(emergency|sos|help 112)\b/i.test(lower)) {
+        this.dispose();
+        window.location.href = '../../index.html?nointro=1';
+        return;
+      }
+      const cleaned = normalizeDestinationQuery(
+        q.replace(/^(?:please\s+)?(?:navigate|take\s+me|guide\s+me|go|route\s+me|directions?)\s+(?:to|towards)\s+/i, '').trim()
+      );
+      this.planAndStartNavigation(cleaned || q);
+    }
+
     stopNavigation() {
       this.stopSimulation();
       this.navActive = false;
@@ -1766,10 +1918,14 @@
       this.routePoints = [];
       this.routeSteps = [];
       this.routeTotalDist = 0;
-      if (this.remainingLine && this.map) { this.map.removeLayer(this.remainingLine); this.remainingLine = null; }
-      if (this.remainingDashLine && this.map) { this.map.removeLayer(this.remainingDashLine); this.remainingDashLine = null; }
-      if (this.traveledLine && this.map) { this.map.removeLayer(this.traveledLine); this.traveledLine = null; }
-      if (this.destMarker && this.map) { this.map.removeLayer(this.destMarker); this.destMarker = null; }
+      if (this.map && this.mapLoaded) {
+        const emptyLine = { type: 'Feature', geometry: { type: 'LineString', coordinates: [] }, properties: {} };
+        const traveledSrc = this.map.getSource('argus-traveled');
+        const remainingSrc = this.map.getSource('argus-remaining');
+        if (traveledSrc) traveledSrc.setData(emptyLine);
+        if (remainingSrc) remainingSrc.setData(emptyLine);
+      }
+      if (this.destMarker) { this.destMarker.remove(); this.destMarker = null; }
       if (this.useCanvasMap) this._renderOfflineCanvasMap();
       this._setTurnUI('Navigation stopped', 'Enter a destination above to start a new route.');
       if (this.els['metric-distance']) this.els['metric-distance'].textContent = '—';

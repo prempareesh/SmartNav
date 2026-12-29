@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "regions": [
+    {
+      "regionId": "nellore-ap-in",
+      "regionName": "Nellore District, Andhra Pradesh, India",
+      "bounds": {
+        "minLat": 13.7,
+        "maxLat": 15.1,
+        "minLon": 79.35,
+        "maxLon": 80.25
+      },
+      "version": "2026.12.28",
+      "compressedSize": 22040,
+      "uncompressedSize": 229611,
+      "downloadUrl": "/spatial-datasets/nellore-ap-in.json.gz",
+      "sha256": "28995d60a3f824f5983da0dcc781b838d35c0d89b6c3a04f47a3386fd16c599a",
+      "updatedAt": "2026-12-28T10:18:12Z",
+      "attribution": "Data © OpenStreetMap contributors (ODbL)",
+      "landmarkCount": 888
+    },
+    {
+      "regionId": "andhra-pradesh-in",
+      "regionName": "Andhra Pradesh, India",
+      "bounds": {
+        "minLat": 12.6,
+        "maxLat": 19.2,
+        "minLon": 76.75,
+        "maxLon": 84.85
+      },
+      "version": "2026.12.28",
+      "compressedSize": 1287368,
+      "uncompressedSize": 14472405,
+      "downloadUrl": "/spatial-datasets/andhra-pradesh-in.json.gz",
+      "sha256": "f857ef8e9c4f1d27588565116b967baae033ece2fb33ec898bb8a2a040200188",
+      "updatedAt": "2026-12-28T10:18:12Z",
+      "attribution": "Data © OpenStreetMap contributors (ODbL)",
+      "landmarkCount": 55586
+    },
+    {
+      "regionId": "tamil-nadu-in",
+      "regionName": "Tamil Nadu, India",
+      "bounds": {
+        "minLat": 8.05,
+        "maxLat": 13.6,
+        "minLon": 76.2,
+        "maxLon": 80.38
+      },
+      "version": "2026.12.28",
+      "compressedSize": 1893099,
+      "uncompressedSize": 20553270,
+      "downloadUrl": "/spatial-datasets/tamil-nadu-in.json.gz",
+      "sha256": "edec0b6e094a6ebd63ded8e0ace2dc6c075f2252a0742a7cb8a477dea0d37f11",
+      "updatedAt": "2026-12-28T10:18:12Z",
+      "attribution": "Data © OpenStreetMap contributors (ODbL)",
+      "landmarkCount": 80299
+    },
+    {
+      "regionId": "telangana-in",
+      "regionName": "Telangana, India",
+      "bounds": {
+        "minLat": 15.8,
+        "maxLat": 19.95,
+        "minLon": 77.2,
+        "maxLon": 81.35
+      },
+      "version": "2026.12.28",
+      "compressedSize": 414222,
+      "uncompressedSize": 4418398,
+      "downloadUrl": "/spatial-datasets/telangana-in.json.gz",
+      "sha256": "728a6def2e4619cf0a967fb0e4265ef74a8613f1df19b9da6000792accdf86a5",
+      "updatedAt": "2026-12-28T10:18:12Z",
+      "attribution": "Data © OpenStreetMap contributors (ODbL)",
+      "landmarkCount": 17179
+    },
+    {
+      "regionId": "karnataka-in",
+      "regionName": "Karnataka, India",
+      "bounds": {
+        "minLat": 11.55,
+        "maxLat": 18.48,
+        "minLon": 74.05,
+        "maxLon": 78.6
+      },
+      "version": "2026.12.28",
+      "compressedSize": 1126498,
+      "uncompressedSize": 12394742,
+      "downloadUrl": "/spatial-datasets/karnataka-in.json.gz",
+      "sha256": "ef0bea02264c46f92906e103bd0395d64e048c54968882c3d46530ccc326a123",
+      "updatedAt": "2026-12-28T10:18:12Z",
+      "attribution": "Data © OpenStreetMap contributors (ODbL)",
+      "landmarkCount": 48501
+    },
+    {
+      "regionId": "kerala-in",
+      "regionName": "Kerala, India",
+      "bounds": {
+        "minLat": 8.28,
+        "maxLat": 12.8,
+        "minLon": 74.85,
+        "maxLon": 77.42
+      },
+      "version": "2026.12.28",
+      "compressedSize": 1404916,
+      "uncompressedSize": 14370807,
+      "downloadUrl": "/spatial-datasets/kerala-in.json.gz",
+      "sha256": "badd493abe4fc451a418b5ef350b8f84d0f3b0422b17b80ffb87e027b0b0771a",
+      "updatedAt": "2026-12-28T10:18:12Z",
+      "attribution": "Data © OpenStreetMap contributors (ODbL)",
+      "landmarkCount": 56620
+    }
+  ]
+}

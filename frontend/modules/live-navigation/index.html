@@ -11,8 +11,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet">
 
-    <!-- Leaflet.js (Free OpenStreetMap interactive map, zero API key required) -->
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+    <!-- MapLibre GL JS (Open-Source GitHub Vector Map Renderer — Zero API Key) + OpenFreeMap Tiles -->
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" crossorigin="">
 
     <!-- Isolated Live Navigation Styles -->
     <link rel="stylesheet" href="/frontend/modules/live-navigation/style.css">
@@ -22,21 +22,22 @@
     <div class="nav-app" id="nav-app">
         <!-- Map Viewport (Full Screen Background) -->
         <div class="map-stage" id="map-stage" aria-label="Live navigation route map">
-            <div id="map" class="leaflet-map-layer"></div>
+            <div id="map" class="maplibre-map-layer"></div>
             <canvas id="offline-map-canvas" class="offline-canvas-layer hidden" aria-hidden="true"></canvas>
 
-            <!-- Compact Live Camera Obstacle Guard PIP -->
-            <section class="camera-pip" id="camera-pip" aria-label="Simultaneous camera obstacle guard">
+            <!-- Compact Live Camera PathGuide + Object Detection PIP -->
+            <section class="camera-pip" id="camera-pip" aria-label="Simultaneous PathGuide and object detection">
                 <div class="pip-header">
                     <span class="pip-dot" id="pip-status-dot"></span>
-                    <span class="pip-title" id="pip-title">Obstacle Guard</span>
+                    <span class="pip-title" id="pip-title">PathGuide + AI</span>
                     <button type="button" class="pip-collapse-btn" id="pip-collapse-btn" aria-label="Minimize camera preview" title="Minimize/Expand">−</button>
                 </div>
                 <div class="pip-body" id="pip-body">
                     <video id="obstacle-video" autoplay playsinline muted></video>
                     <canvas id="obstacle-overlay"></canvas>
+                    <div class="pip-night-tag hidden" id="pip-night-tag">NIGHT BOOST</div>
                     <div class="pip-alert-badge hidden" id="pip-alert-badge" role="alert"></div>
-                    <div class="pip-placeholder" id="pip-placeholder">Starting camera…</div>
+                    <div class="pip-placeholder" id="pip-placeholder">Starting PathGuide…</div>
                 </div>
             </section>
         </div>
@@ -58,7 +59,7 @@
                     autocomplete="off"
                     aria-label="Destination name"
                 >
-                <button type="button" class="icon-btn mic-btn" id="btn-voice-dest" aria-label="Speak destination" title="Speak destination">
+                <button type="button" class="icon-btn mic-btn" id="btn-voice-dest" aria-label="Voice command or destination" title="Speak destination or command">
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
                         <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
@@ -122,20 +123,20 @@
                     <span class="metric-val" id="metric-landmarks">0</span>
                 </div>
                 <div class="metric-box">
-                    <span class="metric-label">Obstacle Guard</span>
+                    <span class="metric-label">PathGuide AI</span>
                     <span class="metric-val metric-guard" id="metric-guard">Init</span>
                 </div>
             </div>
 
-            <!-- Live Dual-Channel Readouts (Nearby Landmark + Detected Hazard) -->
+            <!-- Live Dual-Channel Readouts (Nearby Landmark + Detected Hazard / Low-Light) -->
             <div class="live-feed-row">
                 <div class="feed-pill feed-landmark" id="feed-landmark">
                     <span class="feed-icon" aria-hidden="true">📍</span>
-                    <span class="feed-copy" id="feed-landmark-text">Nearby landmarks will appear here as you move.</span>
+                    <span class="feed-copy" id="feed-landmark-text">Nearby landmarks will announce as you move.</span>
                 </div>
                 <div class="feed-pill feed-obstacle" id="feed-obstacle">
                     <span class="feed-icon" aria-hidden="true">🛡️</span>
-                    <span class="feed-copy" id="feed-obstacle-text">Camera guard watching for people &amp; obstacles.</span>
+                    <span class="feed-copy" id="feed-obstacle-text">PathGuide &amp; Object AI running in background.</span>
                 </div>
             </div>
 
@@ -165,17 +166,18 @@
         </section>
     </div>
 
-    <!-- Leaflet.js -->
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <!-- MapLibre GL JS (Open-Source, Zero API Key) -->
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin=""></script>
 
-    <!-- TensorFlow.js & COCO-SSD for Simultaneous Local Obstacle/Person Detection -->
+    <!-- TensorFlow.js & COCO-SSD for Simultaneous Background Object Detection Pro -->
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
 
-    <!-- Shared Argus Language & Speech Utilities (read-only reuse) -->
+    <!-- Shared Argus Language/Speech + Real PathGuide/NightVisionCore Engine (read-only reuse) -->
     <script src="/frontend/assets/js/argus-shared.js"></script>
+    <script src="/frontend/assets/js/night-vision-core.js"></script>
 
-    <!-- Existing Offline Spatial Awareness Stack (read-only reuse for IndexedDB offline datasets) -->
+    <!-- Existing Offline Spatial Awareness Stack (read-only reuse for bundled OSM datasets) -->
     <script src="/frontend/spatial-awareness/config/spatialConfig.js"></script>
     <script src="/frontend/spatial-awareness/engine/distanceCalculator.js"></script>
     <script src="/frontend/spatial-awareness/engine/bearingCalculator.js"></script>
