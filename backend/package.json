@@ -4,7 +4,7 @@
   "private": true,
   "description": "SmartNav (Argus.AI) - Multilingual voice-first assistive vision companion",
   "scripts": {
-    "test": "node --test tests/*.test.js ../frontend/tests/*.test.js"
+    "test": "node --test tests/*.test.js ../frontend/tests/*.test.js ../frontend/spatial-awareness/tests/*.test.js"
   },
   "engines": {
     "node": "22.x"

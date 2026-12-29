@@ -1272,6 +1272,10 @@
         return;
       }
 
+      if (this._tryOfflineLandmarkQuery(rawTranscript)) {
+        return;
+      }
+
       const matched = this._resolveCommand(normalized, rawTranscript);
 
       if (matched) {
@@ -1640,6 +1644,84 @@
       }
     }
 
+    _tryOfflineLandmarkQuery(rawTranscript) {
+      const spatialSvc = typeof root !== 'undefined' ? root.argusSpatialService : null;
+      if (!spatialSvc || !spatialSvc.featureFlagEnabled) {
+        return false;
+      }
+      const snap = spatialSvc.getStatusSnapshot ? spatialSvc.getStatusSnapshot() : null;
+      if (!snap || !snap.loadedLandmarkCount) return false;
+
+      const q = String(rawTranscript || '').trim();
+      const lang = this.lastConfirmedLanguage || this.currentLanguage || 'en';
+
+      const speakAndStandby = (prefix, msg) => {
+        this.setRobotState('speaking', 'Argus is responding...');
+        this.setTranscript(`✓ ${prefix}: ${msg}`);
+        if (this.speechService && typeof this.speechService.speak === 'function') {
+          this.speechService.speak(msg, () => {
+            setTimeout(() => this._returnToStandby(), 700);
+          });
+        } else {
+          setTimeout(() => this._returnToStandby(), 1200);
+        }
+      };
+
+      // 1. Stop active offline navigation (when toggle is ON or active navigation exists)
+      if (/\b(stop|cancel|end|quit)\s+(offline\s+)?navigation\b/i.test(q) || /(నావిగేషన్\s*ఆపు|नेविगेशन\s*रोको)/i.test(q)) {
+        if (snap.activeNavigation || snap.enabled) {
+          const stopRes = spatialSvc.stopNavigation ? spatialSvc.stopNavigation(lang) : { spokenText: 'Navigation stopped.' };
+          speakAndStandby('Offline Navigation', stopRes.spokenText);
+          return true;
+        }
+      }
+
+      // 2. Destination- or direction-based offline voice navigation (ONLY when Spatial Awareness toggle is ON)
+      if (snap.enabled && typeof spatialSvc.startNavigationTo === 'function') {
+        const navMatch =
+          q.match(/^(?:please\s+)?(?:navigate|take\s+me|guide\s+me|walk|head|go|give\s+(?:me\s+)?directions)\s+(?:to|towards|toward|into)\s+(.+)$/i) ||
+          q.match(/^(?:please\s+)?(?:navigate|head|go)\s+(north[\s-]?east|north[\s-]?west|south[\s-]?east|south[\s-]?west|north|south|east|west)\b/i) ||
+          q.match(/^(.+?)\s+(?:కు\s*దారి\s*చూపు|కు\s*వెళ్ళు|కి\s*దారి)/i) ||
+          q.match(/^(.+?)\s+(?:का\s*रास्ता\s*बताओ|जाना\s*है|ले\s*चलो)/i);
+
+        if (navMatch && navMatch[1]) {
+          const destination = navMatch[1].replace(/^(?:the|my)\s+/i, '').trim();
+          // Leave bare PathGuide module requests untouched
+          if (destination && !/^(path\s*guide|night\s*vision|vision\s*aid|object\s*detection|queue|camera\s*check|optima)/i.test(destination)) {
+            this.setRobotState('processing', 'Starting offline navigation...');
+            spatialSvc.startNavigationTo(destination, { language: lang }).then((res) => {
+              const msg = (res && (res.spokenText || res.message)) || 'Offline navigation updated.';
+              speakAndStandby('Offline Navigation', msg);
+            }).catch(() => {
+              this._returnToStandby();
+            });
+            return true;
+          }
+        }
+      }
+
+      // 3. On-demand nearby landmark query (works even if continuous toggle is off, as long as datasets are loaded)
+      if (typeof spatialSvc.answerOfflineLandmarkQuery !== 'function') {
+        return false;
+      }
+      const isLandmarkQuery =
+        /\b(nearest|closest|nearby|any)\s+(?:to me\s+|around me\s+|here\s+)?(?:the\s+|a\s+|an\s+)?(hospital|clinic|pharmacy|medical\s+shop|school|college|university|bus\s*stop|bus\s*station|railway\s*station|police\s*station|police|fire\s*station|bank|atm|pedestrian\s*crossing|railway\s*crossing|traffic\s*signal|public\s*toilet|toilet|landmarks?)\b/i.test(q) ||
+        /\bwhat\s+landmarks\s+are\s+(around|near)/i.test(q) ||
+        /(దగ్గర్లో|సమీపంలో).*(ఆసుపత్రి|స్కూల్|పాఠశాల|బస్|రైల్వే|ఫార్మసీ|బ్యాంక్|ఏటీఎం|పోలీస్|ల్యాండ్)/i.test(q) ||
+        /(पास|नजदीकी|नज़दीकी).*(अस्पताल|स्कूल|बस|रेलवे|दवाखाना|बैंक|एटीएम|पुलिस|लैंडमार्क)/i.test(q);
+
+      if (!isLandmarkQuery) return false;
+
+      this.setRobotState('processing', 'Checking offline landmarks...');
+      spatialSvc.answerOfflineLandmarkQuery(q, { language: lang }).then((res) => {
+        const msg = (res && (res.spokenText || res.message)) || 'Offline spatial lookup complete.';
+        speakAndStandby('Offline Landmarks', msg);
+      }).catch(() => {
+        this._returnToStandby();
+      });
+      return true;
+    }
+
     /**
      * Direct audio pipeline: sends recorded audio to /api/voice-intent so Gemini
      * detects spoken language, transcribes, and classifies intent in one call.
@@ -1664,6 +1746,9 @@
       if (!cleaned && (!rawTranscript || !rawTranscript.trim())) {
         this._returnToStandby();
         return null;
+      }
+      if (this._tryOfflineLandmarkQuery(rawTranscript)) {
+        return { offlineLandmarkHandled: true };
       }
       return this._sendIntentRequest({
         transcript: String(rawTranscript || '').trim().slice(0, 500),

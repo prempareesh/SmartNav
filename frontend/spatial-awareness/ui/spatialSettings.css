@@ -1,0 +1,135 @@
+/* Isolated Styles for Offline Spatial Awareness Settings Panel (SmartNav Cream-White & Orange Theme) */
+.spatial-settings-details {
+  margin-top: 18px;
+  border: 1px solid var(--profile-card-border, #EAE2D6);
+  background: var(--profile-surface, #FAF7F2);
+  border-radius: 16px;
+  padding: 12px 16px;
+}
+
+.spatial-settings-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: var(--profile-text-primary, #141210);
+  list-style: none;
+}
+
+.spatial-settings-summary::-webkit-details-marker {
+  display: none;
+}
+
+.spatial-badge {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #FFF1E6;
+  color: #C2410C;
+  border: 1px solid rgba(255, 107, 26, 0.32);
+}
+
+.spatial-settings-body {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 0.86rem;
+  color: var(--profile-text-primary, #141210);
+}
+
+.spatial-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  background: #FFFFFF;
+  border: 1px solid var(--profile-card-border, #EAE2D6);
+  border-radius: 12px;
+}
+
+.spatial-categories-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  background: #FFFFFF;
+  border: 1px solid var(--profile-card-border, #EAE2D6);
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.spatial-cat-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.spatial-status-box {
+  background: #FFFFFF;
+  border: 1px solid var(--profile-card-border, #EAE2D6);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--profile-text-muted, #6E655E);
+}
+
+.spatial-region-header,
+.spatial-import-row {
+  margin-bottom: 8px;
+}
+
+.spatial-region-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.spatial-region-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #FFFFFF;
+  border: 1px solid var(--profile-card-border, #EAE2D6);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.spatial-region-name {
+  font-weight: 600;
+  color: var(--profile-text-primary, #141210);
+  font-size: 0.82rem;
+}
+
+.spatial-region-detail {
+  font-size: 0.75rem;
+  color: var(--profile-text-muted, #6E655E);
+}
+
+.spatial-manual-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.spatial-attribution {
+  font-size: 0.72rem;
+  color: var(--profile-text-muted, #6E655E);
+  text-align: center;
+}
+
+@media (max-width: 520px) {
+  .spatial-categories-grid,
+  .spatial-manual-grid {
+    grid-template-columns: 1fr;
+  }
+}
