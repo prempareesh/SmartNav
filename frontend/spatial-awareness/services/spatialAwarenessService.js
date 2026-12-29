@@ -338,8 +338,26 @@
       return { provisioned };
     }
 
+    _normalizeJoinedPlaceWords(rawQuery) {
+      return String(rawQuery || '')
+        .toLowerCase()
+        .replace(/\brailwaystation\b/g, 'railway station')
+        .replace(/\btrainstation\b/g, 'train station')
+        .replace(/\bbusstop\b/g, 'bus stop')
+        .replace(/\bbusstand\b/g, 'bus stand')
+        .replace(/\bbusstation\b/g, 'bus station')
+        .replace(/\bpolicestation\b/g, 'police station')
+        .replace(/\bfirestation\b/g, 'fire station')
+        .replace(/\bmedicalshop\b/g, 'medical shop')
+        .replace(/\btrafficsignal\b/g, 'traffic signal')
+        .replace(/\bpublictoilet\b/g, 'public toilet')
+        .replace(/\bmetrostation\b/g, 'metro station')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
     _matchQueryCategory(rawQuery) {
-      const q = String(rawQuery || '').toLowerCase();
+      const q = this._normalizeJoinedPlaceWords(rawQuery);
       const map = [
         ['hospital', /\b(hospital|ఆసుపత్రి|अस्पताल)\b/i],
         ['clinic', /\b(clinic|doctor|doctors|క్లినిక్|क्लिनिक)\b/i],
@@ -551,8 +569,7 @@
     }
 
     _findBestDestination(queryText, fix = null) {
-      const q = String(queryText || '')
-        .toLowerCase()
+      const q = this._normalizeJoinedPlaceWords(queryText)
         .replace(/^(?:the|a|an|nearest|closest|nearby)\s+/i, '')
         .trim();
       if (!q || !Array.isArray(this._allLandmarks) || this._allLandmarks.length === 0) {

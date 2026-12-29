@@ -1272,6 +1272,10 @@
         return;
       }
 
+      if (this._tryLiveNavigationLaunch(rawTranscript)) {
+        return;
+      }
+
       if (this._tryOfflineLandmarkQuery(rawTranscript)) {
         return;
       }
@@ -1723,6 +1727,74 @@
     }
 
     /**
+     * Launches the isolated Live Navigation Map view (animated route map,
+     * blind-user avatar, nearby landmark voice announcements, and simultaneous
+     * camera obstacle guard) ONLY on explicit destination/direction commands.
+     * Leaves all 6 existing modules and bare "Open PathGuide" untouched.
+     */
+    _extractNavigationDestination(rawTranscript) {
+      const q = String(rawTranscript || '').replace(/[.?!,]+$/g, '').trim();
+      if (!q) return null;
+
+      // Ignore stop commands and bare module launchers
+      if (/\b(stop|cancel|end|quit)\s+(offline\s+)?navigation\b/i.test(q)) return null;
+
+      const navMatch =
+        q.match(/^(?:please\s+|can you\s+|could you\s+)?(?:navigate|take\s+me|guide\s+me|walk|head|go|route\s+me|show\s+(?:me\s+)?(?:the\s+)?(?:route|way|map|directions)|give\s+(?:me\s+)?directions)\s+(?:to|towards|toward|into)\s+(.+)$/i) ||
+        q.match(/^(?:please\s+)?(?:navigate|head|go)\s+(north[\s-]?east|north[\s-]?west|south[\s-]?east|south[\s-]?west|north|south|east|west)\b/i) ||
+        q.match(/^(.+?)\s+(?:కు\s*దారి\s*చూపు|కు\s*వెళ్ళు|కి\s*దారి|కు\s*తీసుకెళ్ళు)/i) ||
+        q.match(/^(.+?)\s+(?:का\s*रास्ता\s*बताओ|जाना\s*है|ले\s*चलो|की\s*ओर\s*चलो)/i);
+
+      if (!navMatch || !navMatch[1]) return null;
+
+      let dest = navMatch[1].replace(/^(?:(?:the|my|a|an|nearest|closest|nearby)\s+)+/i, '').trim();
+      if (!dest) return null;
+
+      // Never intercept the existing 6 module names
+      if (/^(path\s*guide|night\s*vision|vision\s*aid|object\s*detection|queue|camera\s*check|optima|staircase|sos|settings|profile)/i.test(dest)) {
+        return null;
+      }
+
+      // Normalize joined speech tokens (e.g. "railwaystation" -> "railway station")
+      const joinedMap = [
+        [/\brailwaystation\b/gi, 'railway station'],
+        [/\btrainstation\b/gi, 'train station'],
+        [/\bbusstop\b/gi, 'bus stop'],
+        [/\bbusstand\b/gi, 'bus stand'],
+        [/\bbusstation\b/gi, 'bus station'],
+        [/\bpolicestation\b/gi, 'police station'],
+        [/\bfirestation\b/gi, 'fire station'],
+        [/\bmedicalshop\b/gi, 'medical shop'],
+        [/\bmetrostation\b/gi, 'metro station']
+      ];
+      for (const [re, rep] of joinedMap) {
+        dest = dest.replace(re, rep);
+      }
+      return dest.replace(/\s+/g, ' ').trim();
+    }
+
+    _tryLiveNavigationLaunch(rawTranscript) {
+      const dest = this._extractNavigationDestination(rawTranscript);
+      if (!dest) return false;
+
+      const lang = this.lastConfirmedLanguage || this.currentLanguage || 'en';
+      const targetUrl = `./modules/live-navigation/index.html?destination=${encodeURIComponent(dest)}&lang=${encodeURIComponent(lang)}`;
+      const confirmMsg = lang === 'te'
+        ? `${dest} కు లైవ్ నావిగేషన్ మ్యాప్ తెరుస్తున్నాను.`
+        : (lang === 'hi' ? `${dest} के लिए लाइव नेविगेशन मैप खोल रहा हूँ।` : `Opening live navigation to ${dest}.`);
+
+      this.setRobotState('speaking', `Opening route to ${dest}...`);
+      this.setTranscript(`✓ Live Navigation: "${dest}"`);
+      this._speakAndExecuteRoute(
+        { id: 'live-navigation', name: 'Live Navigation', url: targetUrl, spokenConfirm: confirmMsg },
+        confirmMsg,
+        targetUrl,
+        { triggerMethod: 'voice', triggerPhrase: rawTranscript, language: lang }
+      );
+      return true;
+    }
+
+    /**
      * Direct audio pipeline: sends recorded audio to /api/voice-intent so Gemini
      * detects spoken language, transcribes, and classifies intent in one call.
      */
@@ -1746,6 +1818,9 @@
       if (!cleaned && (!rawTranscript || !rawTranscript.trim())) {
         this._returnToStandby();
         return null;
+      }
+      if (this._tryLiveNavigationLaunch(rawTranscript)) {
+        return { liveNavigationLaunched: true };
       }
       if (this._tryOfflineLandmarkQuery(rawTranscript)) {
         return { offlineLandmarkHandled: true };
