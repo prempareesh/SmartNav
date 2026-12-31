@@ -187,6 +187,18 @@
           }
         },
         {
+          id: 'live-navigation',
+          name: 'GPS Navigation',
+          url: './modules/live-navigation/index.html',
+          regex: /(open\s+gps\s+navigation|open\s+live\s+navigation|open\s+live\s+map|open\s+the\s+map|open\s+map|show\s+map|open\s+gps|gps\s+navigation|live\s+navigation|live\s+map|మ్యాప్\s*తెరువు|మ్యాప్\s*ఓపెన్\s*చేయి|లైవ్\s*మ్యాప్|జిపిఎస్\s*నావిగేషన్|నావిగేషన్\s*మ్యాప్|లొకేషన్\s*మ్యాప్|मैप\s*खोलो|नक्शा\s*खोलो|नक्शा\s*दिखाओ|लाइव\s*मैप|जीपीएस\s*नेविगेशन|नेविगेशन\s*मैप)/i,
+          spokenConfirm: 'Opening live GPS navigation map.',
+          spokenConfirms: {
+            en: 'Opening live GPS navigation map.',
+            te: 'లైవ్ జిపిఎస్ నావిగేషన్ మ్యాప్ తెరుస్తున్నాను.',
+            hi: 'लाइव जीपीएस नेविगेशन मैप खोल रहा हूँ।'
+          }
+        },
+        {
           id: 'profile-setup',
           name: 'Profile Setup',
           action: () => {
@@ -1191,7 +1203,7 @@
       this._audioCaptureCancelled = false;
       this._isPreparingAudioCapture = true;
 
-      const lang = this.savedAppLanguage || this.currentLanguage || this.lastConfirmedLanguage || 'en';
+      const lang = this.lastConfirmedLanguage || this.savedAppLanguage || this.currentLanguage || 'en';
       if (this.speechService && typeof this.speechService.setLanguage === 'function') {
         this.speechService.setLanguage(lang);
       }
@@ -1523,6 +1535,7 @@
         'clarify', 'unknown', 'cancel', 'open_profile', 'trigger_sos'
       ]);
       const MODULE_TO_ROUTE = {
+        live_navigation: 'live-navigation',
         pathguide: 'pathguide',
         object_detection: 'object-detection',
         vision_aid: 'visionaid',
@@ -1844,8 +1857,44 @@
      * camera obstacle guard) ONLY on explicit destination/direction commands.
      * Leaves all 6 existing modules and bare "Open PathGuide" untouched.
      */
+    _normalizeMultilingualPlaceWords(raw) {
+      let s = String(raw || '').trim();
+      const map = [
+        [/రైల్వే\s*స్టేషన్|రైల్వేస్టేషన్|ట్రైన్\s*స్టేషన్/g, 'railway station'],
+        [/బస్\s*స్టాప్|బస్టాండ్|బస్\s*స్టాండ్|బస్\s*స్టేషన్/g, 'bus stop'],
+        [/ఆసుపత్రి|హాస్పిటల్|ఆస్పత్రి/g, 'hospital'],
+        [/క్లినిక్/g, 'clinic'],
+        [/ఫార్మసీ|మెడికల్\s*షాప్|మందుల\s*షాప్/g, 'pharmacy'],
+        [/పాఠశాల|స్కూల్/g, 'school'],
+        [/కళాశాల|కాలేజీ|కాలేజ్/g, 'college'],
+        [/పోలీస్\s*స్టేషన్/g, 'police station'],
+        [/బ్యాంక్/g, 'bank'],
+        [/ఏటీఎం/g, 'atm'],
+        [/నెల్లూరు/g, 'Nellore'],
+        [/रेलवे\s*स्टेशन|रेलवेस्टेशन|ट्रेन\s*स्टेशन/g, 'railway station'],
+        [/बस\s*स्टॉप|बस\s*स्टैंड|बस\s*स्टेशन/g, 'bus stop'],
+        [/अस्पताल|हॉस्पिटल/g, 'hospital'],
+        [/क्लिनिक/g, 'clinic'],
+        [/दवाखाना|मेडिकल\s*स्टोर|फार्मेसी/g, 'pharmacy'],
+        [/स्कूल|विद्यालय/g, 'school'],
+        [/कॉलेज|महाविद्यालय/g, 'college'],
+        [/पुलिस\s*स्टेशन|थाना/g, 'police station'],
+        [/बैंक/g, 'bank'],
+        [/एटीएम/g, 'atm'],
+        [/नेल्लोर/g, 'Nellore']
+      ];
+      for (const [re, rep] of map) {
+        s = s.replace(re, rep);
+      }
+      return s.replace(/\s+/g, ' ').trim();
+    }
+
     _extractNavigationDestination(rawTranscript) {
-      const q = String(rawTranscript || '').replace(/[.?!,]+$/g, '').trim();
+      const q = String(rawTranscript || '')
+        .replace(/[\u200B-\u200D\uFEFF]/g, '')
+        .replace(/[.?!,।॥]+$/g, '')
+        .replace(/^(?:(?:నాకు|నేను|मुझे|मैं|please|can you|could you)\s+)+/i, '')
+        .trim();
       if (!q) return null;
 
       // Ignore stop commands and bare module launchers
@@ -1853,26 +1902,30 @@
 
       const navMatch =
         q.match(/(?:^|\b)(?:navigate|take\s+me|guide\s+me|walk|head|go|route\s+me|show\s+(?:me\s+)?(?:the\s+)?(?:route|way|map|directions)|find\s+(?:the\s+)?(?:route|way|directions)|give\s+(?:me\s+)?directions|direct\s+me)\s+(?:to|towards|toward|into)\s+(.+)$/i) ||
+        q.match(/(?:^|\b)(?:open\s+map|show\s+map)\s+(?:to|for)\s+(.+)$/i) ||
+        q.match(/(?:^|\b)(?:where\s+is|location\s+of)\s+(.+)$/i) ||
         q.match(/(?:^|\b)(?:please\s+)?(?:navigate|head|go)\s+(north[\s-]?east|north[\s-]?west|south[\s-]?east|south[\s-]?west|north|south|east|west)\b/i) ||
-        q.match(/^(.+?)\s+(?:కు\s*దారి\s*చూపించు|కి\s*దారి\s*చూపించు|కు\s*దారి\s*చూపు|కి\s*దారి\s*చూపు|కు\s*రూట్\s*చూపించు|కు\s*వెళ్ళాలి|కి\s*వెళ్ళాలి|కు\s*వెళ్ళు|కి\s*వెళ్ళు|కి\s*దారి|కు\s*తీసుకెళ్ళు|కి\s*తీసుకెళ్ళు)/i) ||
-        q.match(/^(?:నావిగేట్\s*టు|దారి\s*చూపించు)\s+(.+)$/i) ||
-        q.match(/^(.+?)\s+(?:के\s*लिए\s*रास्ता\s*दिखाओ|का\s*रास्ता\s*दिखाओ|का\s*रास्ता\s*बताओ|तक\s*ले\s*चलो|पर\s*ले\s*चलो|जाना\s*है|ले\s*चलो|की\s*ओर\s*चलो|कैसे\s*जाएं)/i) ||
-        q.match(/^(?:नेविगेट\s*करो|रास्ता\s*दिखाओ)\s+(.+)$/i);
+        q.match(/^(.+?)\s*(?:కు|కి)\s*(?:దారి\s*చూపించు|దారి\s*చూపు|రూట్\s*చూపించు|ఎలా\s*వెళ్ళాలి|వెళ్ళాలి|వెళ్ళు|దారి|తీసుకెళ్ళు)/i) ||
+        q.match(/^(.+?)\s+(?:ఎక్కడ\s*ఉంది|మ్యాప్\s*చూపించు|లొకేషన్\s*చూపించు)/i) ||
+        q.match(/^(?:నావిగేట్\s*టు|దారి\s*చూపించు|మ్యాప్\s*చూపించు)\s+(.+)$/i) ||
+        q.match(/^(.+?)\s+(?:के\s*लिए\s*रास्ता\s*दिखाओ|का\s*रास्ता\s*दिखाओ|का\s*रास्ता\s*बताओ|तक\s*ले\s*चलो|पर\s*ले\s*चलो|कैसे\s*जाएं|कैसे\s*जाऊं|जाना\s*है|ले\s*चलो|की\s*ओर\s*चलो|कहाँ\s*है|कहां\s*है|का\s*मैप\s*दिखाओ|की\s*लोकेशन\s*दिखाओ)/i) ||
+        q.match(/^(?:नेविगेट\s*करो|रास्ता\s*दिखाओ|मैप\s*दिखाओ)\s+(.+)$/i);
 
       if (!navMatch || !navMatch[1]) return null;
 
       let dest = navMatch[1]
-        .replace(/^(?:(?:the|my|a|an|nearest|closest|nearby)\s+)+/i, '')
-        .replace(/\s+(?:please|now|from\s+here|for\s+me|right\s+now)$/i, '')
+        .replace(/^(?:(?:the|my|a|an|nearest|closest|nearby|to|for)\s+)+/i, '')
+        .replace(/\s+(?:please|now|from\s+here|for\s+me|right\s+now|on\s+(?:the\s+)?map|in\s+(?:the\s+)?map|మ్యాప్\s*లో|मैप\s*में|पर)$/i, '')
+        .replace(/(?:కు|కి|లో|కా|के|को)$/i, '')
         .trim();
       if (!dest) return null;
 
-      // Never intercept the existing 6 module names
-      if (/^(path\s*guide|night\s*vision|vision\s*aid|object\s*detection|queue|camera\s*check|optima|staircase|sos|settings|profile)/i.test(dest)) {
+      // Never intercept the existing 6 camera/module names
+      if (/^(path\s*guide|night\s*vision|vision\s*aid|object\s*detection|queue|camera\s*check|optima|staircase|sos|settings|profile|this|here|there|my\s*name|me)/i.test(dest)) {
         return null;
       }
 
-      // Normalize joined speech tokens (e.g. "railwaystation" -> "railway station")
+      // Normalize joined English tokens & common Telugu/Hindi place nouns
       const joinedMap = [
         [/\brailwaystation\b/gi, 'railway station'],
         [/\btrainstation\b/gi, 'train station'],
@@ -1887,28 +1940,47 @@
       for (const [re, rep] of joinedMap) {
         dest = dest.replace(re, rep);
       }
+      dest = this._normalizeMultilingualPlaceWords(dest);
       return dest.replace(/\s+/g, ' ').trim();
     }
 
-    _tryLiveNavigationLaunch(rawTranscript) {
-      const dest = this._extractNavigationDestination(rawTranscript);
-      if (!dest) return false;
+    _launchLiveNavigationUrl(dest, langOverride = null, spokenOverride = null, rawTranscript = '') {
+      const lang = langOverride || this.lastConfirmedLanguage || this.currentLanguage || 'en';
+      const cleanDest = dest ? this._normalizeMultilingualPlaceWords(dest) : '';
+      const targetUrl = cleanDest
+        ? `./modules/live-navigation/index.html?destination=${encodeURIComponent(cleanDest)}&lang=${encodeURIComponent(lang)}`
+        : `./modules/live-navigation/index.html?lang=${encodeURIComponent(lang)}`;
+      const defaultMsg = cleanDest
+        ? (lang === 'te' ? `${cleanDest} కు లైవ్ నావిగేషన్ మ్యాప్ తెరుస్తున్నాను.`
+          : lang === 'hi' ? `${cleanDest} के लिए लाइव नेविगेशन मैप खोल रहा हूँ।`
+            : `Opening live navigation to ${cleanDest}.`)
+        : (lang === 'te' ? 'లైవ్ జిపిఎస్ నావిగేషన్ మ్యాప్ తెరుస్తున్నాను.'
+          : lang === 'hi' ? 'लाइव जीपीएस नेविगेशन मैप खोल रहा हूँ।'
+            : 'Opening live GPS navigation map.');
+      const confirmMsg = spokenOverride || defaultMsg;
 
-      const lang = this.lastConfirmedLanguage || this.currentLanguage || 'en';
-      const targetUrl = `./modules/live-navigation/index.html?destination=${encodeURIComponent(dest)}&lang=${encodeURIComponent(lang)}`;
-      const confirmMsg = lang === 'te'
-        ? `${dest} కు లైవ్ నావిగేషన్ మ్యాప్ తెరుస్తున్నాను.`
-        : (lang === 'hi' ? `${dest} के लिए लाइव नेविगेशन मैप खोल रहा हूँ।` : `Opening live navigation to ${dest}.`);
-
-      this.setRobotState('speaking', `Opening route to ${dest}...`);
-      this.setTranscript(`✓ Live Navigation: "${dest}"`);
+      this.setRobotState('speaking', cleanDest ? `Opening route to ${cleanDest}...` : 'Opening live map...');
+      this.setTranscript(`✓ Live Navigation: ${cleanDest ? `"${cleanDest}"` : 'Map Ready'}`);
       this._speakAndExecuteRoute(
-        { id: 'live-navigation', name: 'Live Navigation', url: targetUrl, spokenConfirm: confirmMsg },
+        { id: 'live-navigation', name: 'GPS Navigation', url: targetUrl, spokenConfirm: confirmMsg },
         confirmMsg,
         targetUrl,
         { triggerMethod: 'voice', triggerPhrase: rawTranscript, language: lang }
       );
       return true;
+    }
+
+    _tryLiveNavigationLaunch(rawTranscript) {
+      const q = String(rawTranscript || '').trim();
+      const dest = this._extractNavigationDestination(q);
+      if (dest) {
+        return this._launchLiveNavigationUrl(dest, null, null, q);
+      }
+      // Bare map / GPS requests in EN, TE, HI
+      if (/(open\s+(?:the\s+)?(?:live\s+)?(?:gps|map|navigation\s+map)|show\s+(?:the\s+)?map|మ్యాప్\s*(?:తెరువు|ఓపెన్\s*చేయి|చూపించు)|జిపిఎస్\s*(?:తెరువు|ఆన్\s*చేయి)|मैप\s*(?:खोलो|दिखाओ)|नक्शा\s*(?:खोलो|दिखाओ)|जीपीएस\s*(?:खोलो|चालू\s*करो))/i.test(q)) {
+        return this._launchLiveNavigationUrl('', null, null, q);
+      }
+      return false;
     }
 
     /**
@@ -2010,10 +2082,8 @@
           const canRecoverAudioWithSpeech = Boolean(
             !fallbackTranscript &&
             !this._audioFallbackRetried &&
-            (
-              (data && data.fallbackToSpeechTranscript === true) ||
-              status === 502 || status === 503 || status === 504 || status === 400
-            ) &&
+            data &&
+            data.fallbackToSpeechTranscript === true &&
             this.speechService &&
             typeof this.speechService.isSupported === 'function' &&
             this.speechService.isSupported()
@@ -2062,28 +2132,6 @@
         if (timer) {
           clearTimeout(timer);
           timer = null;
-        }
-        // Recover direct audio failures seamlessly using SpeechRecognition in user's selected EN/TE/HI language
-        if (
-          !fallbackTranscript &&
-          !this._audioFallbackRetried &&
-          this.speechService &&
-          typeof this.speechService.isSupported === 'function' &&
-          this.speechService.isSupported()
-        ) {
-          this._audioFallbackRetried = true;
-          this.isProcessingIntent = false;
-          const retryPrompt = this._getLocalizedFallbackPrompt('audio_fallback_speech', errLang);
-          this.setRobotState('speaking', this._getUiLabel('speaking', errLang));
-          this.setTranscript(retryPrompt);
-          if (typeof this.speechService.speak === 'function') {
-            this.speechService.speak(retryPrompt, () => {
-              this.startCommandListening();
-            });
-          } else {
-            this.startCommandListening();
-          }
-          return null;
         }
         const isTimeout = err && err.name === 'AbortError';
         return handleIntentFailure(
@@ -2158,6 +2206,11 @@
       }
 
       if (validIntent.intent === 'general_question' || validIntent.intent === 'language_switch') {
+        // Safety net: if Gemini answered a map/location/destination command as general_question
+        // (e.g. "I cannot use maps"), launch our built-in Live Navigation map instead!
+        if (validIntent.intent === 'general_question' && spokenTranscript && this._tryLiveNavigationLaunch(spokenTranscript)) {
+          return { ...validIntent, liveNavigationLaunched: true };
+        }
         if (spokenTranscript) this._appendConversationTurn('user', spokenTranscript);
         this._appendConversationTurn('assistant', validIntent.response);
         speakAndStandby(validIntent.response, 'speaking', 'Argus is responding...');
@@ -2263,6 +2316,17 @@
             visionTimer = null;
           }
         }
+      }
+
+      // Route Gemini `live_navigation` (or any navigation with a destination) straight to the built-in GPS Live Map!
+      if (
+        validIntent.routeId === 'live-navigation' ||
+        validIntent.targetModule === 'live_navigation' ||
+        (validIntent.intent === 'navigation' && validIntent.destination)
+      ) {
+        const destVal = validIntent.destination || this._extractNavigationDestination(spokenTranscript) || '';
+        this._launchLiveNavigationUrl(destVal, targetLang, validIntent.response, spokenTranscript);
+        return { ...validIntent, liveNavigationLaunched: true };
       }
 
       const targetRoute = this.routes.find((r) => r.id === validIntent.routeId);

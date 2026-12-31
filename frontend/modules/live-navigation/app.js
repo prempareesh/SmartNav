@@ -131,7 +131,7 @@
    * "policestation", "trafficsignal" into clean searchable phrases.
    */
   function normalizeDestinationQuery(raw) {
-    let q = String(raw || '').replace(/[.?!,]+$/g, '').trim();
+    let q = String(raw || '').replace(/[.?!,।॥]+$/g, '').trim();
     const replacements = [
       [/\brailwaystation\b/gi, 'railway station'],
       [/\btrainstation\b/gi, 'train station'],
@@ -144,7 +144,29 @@
       [/\btrafficsignal\b/gi, 'traffic signal'],
       [/\bpublictoilet\b/gi, 'public toilet'],
       [/\bpedestriancrossing\b/gi, 'pedestrian crossing'],
-      [/\bmetrostation\b/gi, 'metro station']
+      [/\bmetrostation\b/gi, 'metro station'],
+      [/రైల్వే\s*స్టేషన్|రైల్వేస్టేషన్|ట్రైన్\s*స్టేషన్/g, 'railway station'],
+      [/బస్\s*స్టాప్|బస్టాండ్|బస్\s*స్టాండ్|బస్\s*స్టేషన్/g, 'bus stop'],
+      [/ఆసుపత్రి|హాస్పిటల్|ఆస్పత్రి/g, 'hospital'],
+      [/క్లినిక్/g, 'clinic'],
+      [/ఫార్మసీ|మెడికల్\s*షాప్|మందుల\s*షాప్/g, 'pharmacy'],
+      [/పాఠశాల|స్కూల్/g, 'school'],
+      [/కళాశాల|కాలేజీ|కాలేజ్/g, 'college'],
+      [/పోలీస్\s*స్టేషన్/g, 'police station'],
+      [/బ్యాంక్/g, 'bank'],
+      [/ఏటీఎం/g, 'atm'],
+      [/నెల్లూరు/g, 'Nellore'],
+      [/रेलवे\s*स्टेशन|रेलवेस्टेशन|ट्रेन\s*स्टेशन/g, 'railway station'],
+      [/बस\s*स्टॉप|बस\s*स्टैंड|बस\s*स्टेशन/g, 'bus stop'],
+      [/अस्पताल|हॉस्पिटल/g, 'hospital'],
+      [/क्लिनिक/g, 'clinic'],
+      [/दवाखाना|मेडिकल\s*स्टोर|फार्मेसी/g, 'pharmacy'],
+      [/स्कूल|विद्यालय/g, 'school'],
+      [/कॉलेज|महाविद्यालय/g, 'college'],
+      [/पुलिस\s*स्टेशन|थाना/g, 'police station'],
+      [/बैंक/g, 'bank'],
+      [/एटीएम/g, 'atm'],
+      [/नेल्लोर/g, 'Nellore']
     ];
     for (const [re, rep] of replacements) {
       q = q.replace(re, rep);

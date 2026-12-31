@@ -3,7 +3,7 @@
  * Opt-in offline cache registered only when Offline Spatial Awareness is enabled.
  * Never caches /api/* endpoints or third-party webhooks.
  */
-const CACHE_NAME = 'argus-spatial-shell-v6';
+const CACHE_NAME = 'argus-spatial-shell-v7';
 const APP_SHELL_URLS = [
   '/',
   '/index.html',

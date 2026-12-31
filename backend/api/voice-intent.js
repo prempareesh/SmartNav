@@ -58,6 +58,7 @@ const ALLOWED_INTENTS = new Set([
 
 const ALLOWED_MODULES = new Set([
     'none',
+    'live_navigation',
     'pathguide',
     'object_detection',
     'vision_aid',
@@ -129,7 +130,15 @@ INTENT CATEGORIES (choose the single best fit):
 - "describe_scene": User wants a general description of the environment/surroundings (e.g. "What does my surroundings look like?", "Can you describe this place?", "Tell me what is happening around me.").
 - "count_objects": User explicitly asks to count people or items ahead ("How many persons are there?").
 - "read_text": User asks to read printed text, packet, board, label, or document ("Read the text in front of me.", "What is written on this board?").
-- "navigation": User wants continuous walking guidance or obstacle avoidance mode ("Help me walk safely", "Is anything blocking my path?").
+- "navigation": User wants to go to a place, open the GPS map, get directions/route/distance to a location, check where a place is, OR wants continuous walking/obstacle guidance.
+  * IMPORTANT: SmartNav (Argus.AI) HAS a built-in GPS Live Navigation Map module ("live_navigation") with interactive map, live GPS tracking, animated walking route, nearby landmark voice announcements, and background PathGuide + Object Detection!
+  * NEVER say "I cannot open maps", "I don't have access to maps/GPS", or "please use Google Maps / another map app"!
+  * Whenever the user speaks in English, Telugu, Hindi, Tenglish, or Hinglish asking to navigate, go to a destination, show route/directions, open the map/GPS, or find where a place/landmark is (e.g. "navigate to railway station", "open map", "take me to Apollo Hospital", "how do I go to the bus stop", "where is the nearest hospital", "నెల్లూరు రైల్వే స్టేషన్‌కి ఎలా వెళ్ళాలి?", "నేను హాస్పిటల్‌కి వెళ్ళాలి", "నాకు బస్ స్టాప్‌కి దారి చూపించు", "మ్యాప్ తెరువు", "జిపిఎస్ ఆన్ చేయి", "రైల్వే స్టేషన్ ఎక్కడ ఉంది?", "मुझे रेलवे स्टेशन जाना है", "अस्पताल का रास्ता बताओ", "बस स्टॉप कैसे जाऊं", "मैप खोलो", "नक्शा दिखाओ", "नजदीकी अस्पताल कहाँ है"):
+    - Set "intent": "navigation"
+    - Set "targetModule": "live_navigation"
+    - Set "destination" to the clean, searchable destination name in English/romanized text (translate common Telugu/Hindi nouns like "రైల్వే స్టేషన్"/"रेलवे स्टेशन" -> "railway station", "ఆసుపత్రి"/"अस्पताल" -> "hospital", "బస్ స్టాప్"/"बस स्टॉप" -> "bus stop", "స్కూల్"/"स्कूल" -> "school", "కాలేజీ"/"कॉलेज" -> "college", "నెల్లూరు"/"नेल्लोर" -> "Nellore"). If user only asks to open the map/GPS with no destination, set "destination": "".
+    - Set "response" to a brief confirmation in responseLanguage (e.g. "Opening live GPS navigation to railway station.").
+  * ONLY set "targetModule": "pathguide" when the user explicitly asks to open PathGuide Pro or camera obstacle awareness with NO map or destination (e.g. "Open PathGuide Pro", "start obstacle awareness").
 - "object_detection": User asks to open live continuous object detection mode.
 - "queue_analysis": User asks about a waiting line or queue tracker ("Is there a queue?").
 - "camera_check": User asks to inspect camera lens clarity, blur, or hardware visibility.
@@ -314,7 +323,11 @@ function validateIntentPayload(raw, requestedLang = 'en', fallbackTranscript = '
     let targetModule = ALLOWED_MODULES.has(raw.targetModule)
         ? raw.targetModule
         : (isVisualInlineIntent && ALLOWED_INTENTS.has(raw.intent) ? 'none' : compat.module);
-    if (intent === 'navigation' || intent === 'object_detection' || intent === 'queue_analysis' || intent === 'camera_check' || intent === 'night_vision') {
+    if (intent === 'navigation') {
+        targetModule = (raw.targetModule === 'live_navigation' || raw.targetModule === 'pathguide')
+            ? raw.targetModule
+            : (sanitizePlainText(raw.destination, 120) ? 'live_navigation' : compat.module);
+    } else if (intent === 'object_detection' || intent === 'queue_analysis' || intent === 'camera_check' || intent === 'night_vision') {
         targetModule = compat.module;
     } else if (
         intent === 'general_question' ||
@@ -327,6 +340,10 @@ function validateIntentPayload(raw, requestedLang = 'en', fallbackTranscript = '
     ) {
         targetModule = 'none';
     }
+
+    const destination = intent === 'navigation'
+        ? sanitizePlainText(raw.destination, 120)
+        : '';
 
     const visionMode = ALLOWED_VISION_MODES.has(raw.visionMode)
         ? raw.visionMode
@@ -348,6 +365,7 @@ function validateIntentPayload(raw, requestedLang = 'en', fallbackTranscript = '
         action: compat.action,
         module: targetModule,
         targetModule,
+        destination,
         task: compat.task,
         visionMode,
         visionPrompt,
@@ -377,7 +395,7 @@ async function queryNvidiaIntentFallback({ nvidiaKey, contextHeader, cleanTransc
     const fetchFn = typeof customFetchImpl === 'function' ? customFetchImpl : fetch;
     const endpoint = 'https://integrate.api.nvidia.com/v1/chat/completions';
     const jsonSchemaHint = `Respond ONLY with valid JSON matching this schema (no markdown fences):
-{"intent":"${Array.from(ALLOWED_INTENTS).join('|')}","transcript":"${cleanTranscript}","detectedLanguage":"en|te|hi","responseLanguage":"en|te|hi","targetModule":"none|pathguide|object_detection|vision_aid|queue_detector|optima_vision|night_vision","visionMode":"scene|medicine|document|navigation","visionPrompt":"...","confidence":0.9,"response":"concise spoken answer in responseLanguage"}`;
+{"intent":"${Array.from(ALLOWED_INTENTS).join('|')}","transcript":"${cleanTranscript}","detectedLanguage":"en|te|hi","responseLanguage":"en|te|hi","targetModule":"none|live_navigation|pathguide|object_detection|vision_aid|queue_detector|optima_vision|night_vision","destination":"","visionMode":"scene|medicine|document|navigation","visionPrompt":"...","confidence":0.9,"response":"concise spoken answer in responseLanguage"}`;
 
     return withTimeoutAbortable(timeoutMs, async (signal) => {
         const resp = await fetchFn(endpoint, {
@@ -591,6 +609,7 @@ async function handler(req, res) {
                                         type: Type.STRING,
                                         enum: Array.from(ALLOWED_MODULES)
                                     },
+                                    destination: { type: Type.STRING },
                                     visionMode: {
                                         type: Type.STRING,
                                         enum: Array.from(ALLOWED_VISION_MODES)
