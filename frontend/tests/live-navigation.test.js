@@ -213,4 +213,64 @@ describe('Live Navigation Module Suite', () => {
     assert.equal(navUrls.length, 1);
     assert.equal(navUrls[0], './modules/night-vision/index.html');
   });
+
+  test('8. Dashboard displays GPS Navigation card & real bundled Nellore OSM dataset powers instant search', () => {
+    const zlib = require('node:zlib');
+    const rootDir = path.join(__dirname, '../..');
+
+    // Dashboard UI/UX contains visible GPS Navigation card
+    const dashHtml = fs.readFileSync(path.join(rootDir, 'frontend/index.html'), 'utf8');
+    assert.match(dashHtml, /id="launcher-live-nav"/);
+    assert.match(dashHtml, /href="\.\/modules\/live-navigation\/index\.html"/);
+    assert.match(dashHtml, /GPS Navigation/);
+
+    // Live Navigation UI exposes dataset pill, autocomplete dropdown & GPS fallback controls
+    const navHtml = fs.readFileSync(path.join(rootDir, 'frontend/modules/live-navigation/index.html'), 'utf8');
+    for (const id of ['dest-suggestions', 'dataset-pill', 'gps-fallback-bar', 'btn-retry-gps', 'btn-start-dataset', 'btn-pick-start-map']) {
+      assert.ok(navHtml.includes(`id="${id}"`), `Missing #${id} in live-navigation/index.html`);
+    }
+
+    // Service worker cache bumped so browsers pick up the new card & JS
+    const sw = fs.readFileSync(path.join(rootDir, 'frontend/sw.js'), 'utf8');
+    assert.match(sw, /argus-spatial-shell-v([3-9]|\d{2,})/);
+
+    // Real bundled Nellore dataset (888 OSM landmarks) decompresses and returns ranked nearby hits
+    const gzBuf = fs.readFileSync(path.join(rootDir, 'frontend/spatial-datasets/nellore-ap-in.json.gz'));
+    const parsed = JSON.parse(zlib.gunzipSync(gzBuf).toString('utf8'));
+    assert.ok(Array.isArray(parsed.landmarks) && parsed.landmarks.length > 500);
+
+    const nelloreCenter = { lat: 14.4426, lon: 79.9865 };
+    const railHits = LiveNav.searchDatasetLandmarks(parsed.landmarks, 'railwaystation', nelloreCenter, 5);
+    assert.ok(railHits.length >= 1, 'Expected at least 1 railway station in Nellore dataset');
+    assert.ok(railHits[0].name.toLowerCase().includes('nellore') || railHits[0].category === 'railway_station');
+
+    const hospHits = LiveNav.searchDatasetLandmarks(parsed.landmarks, 'hospital', nelloreCenter, 5);
+    assert.ok(hospHits.length >= 2, 'Expected hospitals in Nellore dataset');
+    assert.ok(hospHits[0].distMeters <= hospHits[1].distMeters, 'Expected distance-sorted results for equal score');
+  });
+
+  test('9. Complete Nellore pack (4,880+ locations) loads & 50km bound prevents 572km Bengaluru/Kerala jumps', () => {
+    const zlib = require('node:zlib');
+    const rootDir = path.join(__dirname, '../..');
+    const fullGz = fs.readFileSync(path.join(rootDir, 'frontend/spatial-datasets/nellore-full-places.json.gz'));
+    const fullData = JSON.parse(zlib.gunzipSync(fullGz).toString('utf8'));
+    assert.ok(Array.isArray(fullData.landmarks) && fullData.landmarks.length >= 4000, `Expected >=4000 Nellore entries, got ${fullData.landmarks.length}`);
+
+    // Combine ALL 6 South India packs + complete Nellore pack (~264k records)
+    const pool = [...fullData.landmarks];
+    for (const f of fs.readdirSync(path.join(rootDir, 'frontend/spatial-datasets')).filter((n) => n.endsWith('.json.gz') && n !== 'nellore-full-places.json.gz')) {
+      const p = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(rootDir, 'frontend/spatial-datasets', f))).toString('utf8'));
+      pool.push(...p.landmarks);
+    }
+
+    const nelloreCenter = { lat: 14.4426, lon: 79.9865 };
+    const hits = LiveNav.searchDatasetLandmarks(pool, 'narayana engineering College', nelloreCenter, 5, { maxDistanceMeters: 50000 });
+    for (const h of hits) {
+      assert.ok(h.distMeters <= 50000, `Unexpected distant match ${h.name} at ${Math.round(h.distMeters)}m`);
+    }
+
+    // Explicit city query still searches across South India
+    const blrHits = LiveNav.searchDatasetLandmarks(pool, 'Bangalore Kidney Foundation', nelloreCenter, 3, { maxDistanceMeters: 50000 });
+    assert.ok(blrHits.length >= 1, 'Expected explicit city query to bypass 50km local clamp');
+  });
 });

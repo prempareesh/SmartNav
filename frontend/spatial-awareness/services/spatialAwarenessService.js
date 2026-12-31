@@ -611,10 +611,12 @@
         const subLower = String(lm.subcategory || '').replace(/_/g, ' ').toLowerCase();
 
         let score = 0;
-        if (nameLower && nameLower === q) {
+        if (isPureCategory && categoryHint && lm.category === categoryHint) {
+          score = 92;
+        } else if (nameLower && nameLower === q) {
           score = 100;
         } else if (nameLower && nameLower.includes(q)) {
-          score = 75;
+          score = isPureCategory ? 45 : 75;
         } else if (tokens.length > 0 && nameLower) {
           let hits = 0;
           for (let j = 0; j < tokens.length; j++) {

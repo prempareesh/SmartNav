@@ -1,0 +1,32 @@
+{
+  "regionId": "nellore-full-places",
+  "regionName": "Nellore District (Complete Named Places, Roads, Buildings & POIs)",
+  "bounds": {
+    "minLat": 13.7,
+    "maxLat": 15.1,
+    "minLon": 79.35,
+    "maxLon": 80.25
+  },
+  "version": "2026.12.31",
+  "compressedSize": 106211,
+  "uncompressedSize": 971157,
+  "downloadUrl": "/spatial-datasets/nellore-full-places.json.gz",
+  "sha256": "17b71a213dd9972818b9e0270155e15777554d4d2882b1d77e9e2d35277e85c5",
+  "updatedAt": "2026-12-31T08:56:41Z",
+  "attribution": "Data \u00a9 OpenStreetMap contributors (ODbL)",
+  "landmarkCount": 4880,
+  "layers": {
+    "gis_osm_pois_free_1": 585,
+    "gis_osm_pois_a_free_1": 99,
+    "gis_osm_places_free_1": 2542,
+    "gis_osm_places_a_free_1": 4,
+    "gis_osm_pofw_free_1": 62,
+    "gis_osm_pofw_a_free_1": 36,
+    "gis_osm_transport_free_1": 332,
+    "gis_osm_transport_a_free_1": 2,
+    "gis_osm_traffic_free_1": 147,
+    "gis_osm_traffic_a_free_1": 6,
+    "gis_osm_buildings_a_free_1": 106,
+    "gis_osm_roads_free_1": 959
+  }
+}

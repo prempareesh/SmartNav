@@ -37,15 +37,26 @@
     car: { en: 'car', te: 'కారు', hi: 'कार', urgent: true },
     bus: { en: 'bus', te: 'బస్సు', hi: 'बस', urgent: true },
     truck: { en: 'truck', te: 'లారీ', hi: 'ट्रक', urgent: true },
+    train: { en: 'train', te: 'రైలు', hi: 'ट्रेन', urgent: true },
     motorcycle: { en: 'motorcycle', te: 'మోటార్‌సైకిల్', hi: 'मोटरसाइकिल', urgent: true },
     bicycle: { en: 'bicycle', te: 'సైకిల్', hi: 'साइकिल', urgent: true },
     dog: { en: 'dog', te: 'కుక్క', hi: 'कुत्ता', urgent: true },
+    cat: { en: 'cat', te: 'పిల్లి', hi: 'बिल्ली', urgent: false },
     cow: { en: 'cow', te: 'ఆవు', hi: 'गाय', urgent: true },
+    horse: { en: 'horse', te: 'గుర్రం', hi: 'घोड़ा', urgent: true },
     chair: { en: 'chair', te: 'కుర్చీ', hi: 'कुर्सी', urgent: false },
+    couch: { en: 'sofa', te: 'సోఫా', hi: 'सोफा', urgent: false },
     bench: { en: 'bench', te: 'బెంచ్', hi: 'बेंच', urgent: false },
+    'dining table': { en: 'table', te: 'టేబుల్', hi: 'मेज़', urgent: false },
+    'potted plant': { en: 'plant pot', te: 'పూల కుండీ', hi: 'गमला', urgent: false },
+    suitcase: { en: 'suitcase', te: 'సూట్‌కేస్', hi: 'सूटकेस', urgent: false },
+    backpack: { en: 'bag', te: 'బ్యాగ్', hi: 'बैग', urgent: false },
+    'fire hydrant': { en: 'hydrant obstacle', te: 'అడ్డంకి', hi: 'बाधा', urgent: true },
     'traffic light': { en: 'traffic signal', te: 'ట్రాఫిక్ సిగ్నల్', hi: 'ट्रैफिक सिग्नल', urgent: false },
     'stop sign': { en: 'stop sign', te: 'స్టాప్ సైన్', hi: 'स्टॉप साइन', urgent: false }
   };
+
+  const EXPLICIT_CITY_RE = /\b(bengaluru|bangalore|chennai|madras|hyderabad|secunderabad|tirupati|vijayawada|visakhapatnam|vizag|guntur|kurnool|kadapa|anantapur|mysuru|mysore|coimbatore|madurai|kochi|ernakulam|trivandrum|thiruvananthapuram|mangalore|hubli|ongole|gudur|kavali)\b/i;
 
   const EARTH_RADIUS_M = 6371000;
 
@@ -423,6 +434,118 @@
     return `Continue straight${road}`;
   }
 
+  /**
+   * Instant local search over loaded OpenStreetMap landmark arrays.
+   * Normalizes joined words (e.g. "railwaystation" -> "railway station"),
+   * ranks exact > prefix > substring > token > category matches, and breaks ties by distance.
+   */
+  function searchDatasetLandmarks(landmarks, rawQuery, refPos = null, limit = 6, opts = {}) {
+    const q = normalizeDestinationQuery(rawQuery).toLowerCase();
+    if (!q || !Array.isArray(landmarks) || landmarks.length === 0) return [];
+    const tokens = q.split(/[^a-z0-9\u0C00-\u0C7F\u0900-\u097F]+/i).filter((t) => t.length >= 2);
+    const hasExplicitCity = EXPLICIT_CITY_RE.test(q);
+    const maxDistMeters = Number.isFinite(opts.maxDistanceMeters) && !hasExplicitCity
+      ? opts.maxDistanceMeters
+      : Infinity;
+    const catAliases = {
+      hospital: 'hospital',
+      clinic: 'clinic',
+      pharmacy: 'pharmacy',
+      medical: 'pharmacy',
+      school: 'school',
+      college: 'college_university',
+      university: 'college_university',
+      bus: 'bus_stop',
+      railway: 'railway_station',
+      train: 'railway_station',
+      station: 'railway_station',
+      police: 'police_station',
+      fire: 'fire_station',
+      bank: 'bank_atm',
+      atm: 'bank_atm',
+      crossing: 'pedestrian_crossing',
+      signal: 'traffic_signal',
+      toilet: 'public_toilet'
+    };
+    let catHint = null;
+    for (const tk of tokens) {
+      if (catAliases[tk]) {
+        catHint = catAliases[tk];
+        break;
+      }
+    }
+
+    const isPureCategoryQuery = Boolean(
+      catHint &&
+      tokens.length <= 2 &&
+      tokens.every((tk) => Boolean(catAliases[tk]) || /^(stop|stand|station|shop|office|light)$/i.test(tk))
+    );
+
+    const seen = new Set();
+    const scored = [];
+    for (let i = 0; i < landmarks.length; i++) {
+      const lm = landmarks[i];
+      if (!lm || !Number.isFinite(lm.lat) || !Number.isFinite(lm.lon)) continue;
+      const nameLower = String(lm.name || '').toLowerCase();
+      const catLower = String(lm.category || '').replace(/_/g, ' ').toLowerCase();
+
+      const dedupeKey = `${nameLower}|${Math.round(lm.lat * 1000)}|${Math.round(lm.lon * 1000)}`;
+      if (seen.has(dedupeKey)) continue;
+
+      const distMeters = (refPos && Number.isFinite(refPos.lat) && Number.isFinite(refPos.lon))
+        ? haversineMeters(refPos.lat, refPos.lon, lm.lat, lm.lon)
+        : Infinity;
+
+      if (distMeters > maxDistMeters) continue;
+
+      let score = 0;
+      if (isPureCategoryQuery && lm.category === catHint) {
+        score = 92;
+      } else if (nameLower && nameLower === q) {
+        score = 100;
+      } else if (nameLower && nameLower.startsWith(q)) {
+        score = 85;
+      } else if (nameLower && nameLower.includes(q)) {
+        score = isPureCategoryQuery ? 45 : 70;
+      } else if (tokens.length > 0 && (nameLower || catLower)) {
+        let hits = 0;
+        for (let j = 0; j < tokens.length; j++) {
+          if (nameLower.includes(tokens[j]) || catLower.includes(tokens[j])) hits++;
+        }
+        if (hits === tokens.length) score = 58;
+        else if (hits > 0 && hits >= Math.ceil(tokens.length * 0.6)) score = 30 + hits * 5;
+      }
+      if (score === 0 && catHint && lm.category === catHint) {
+        score = 22;
+      }
+      if (score <= 0) continue;
+
+      // Strong proximity preference: local matches within 15km/50km ALWAYS outrank distant namesake matches
+      if (Number.isFinite(distMeters) && !hasExplicitCity) {
+        if (distMeters <= 15000) score += 18;
+        else if (distMeters <= 45000) score += 8;
+        else if (distMeters > 100000) score -= 25;
+      }
+
+      seen.add(dedupeKey);
+      scored.push({
+        id: lm.id,
+        name: lm.name || catLower || 'Landmark',
+        category: lm.category || 'landmark',
+        lat: lm.lat,
+        lon: lm.lon,
+        score,
+        distMeters
+      });
+    }
+
+    scored.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.distMeters - b.distMeters;
+    });
+    return scored.slice(0, Math.max(1, limit));
+  }
+
   class LiveNavigationApp {
     constructor() {
       this.lang = this._detectInitialLanguage();
@@ -464,8 +587,14 @@
       this.destMarker = null;
       this.landmarkMarkers = new Map();
 
-      // Offline SpatialAwarenessService instance (auto-loads bundled South India OSM packs)
+      // Offline SpatialAwarenessService instance + complete Nellore places index
       this.spatialService = null;
+      this.nelloreFullPlaces = [];
+      this._spatialInitPromise = null;
+      this._datasetBgLoading = false;
+      this._pickStartOnMap = false;
+      this._bestGpsAccuracy = Infinity;
+      this._lastRoutedGpsAccuracy = Infinity;
 
       // Background PathGuide Pro (NightVisionCore) + Object Detection Pro (COCO-SSD)
       this.nightVisionCore = null;
@@ -513,7 +642,9 @@
         'btn-simulate', 'btn-simulate-label', 'btn-camera-toggle', 'btn-landmark-toggle',
         'btn-voice-toggle', 'btn-stop-nav', 'camera-pip', 'pip-status-dot',
         'pip-collapse-btn', 'obstacle-video', 'obstacle-overlay', 'pip-alert-badge',
-        'pip-placeholder', 'pip-night-tag'
+        'pip-placeholder', 'pip-night-tag',
+        'dest-suggestions', 'dataset-pill', 'gps-fallback-bar', 'gps-fb-label',
+        'btn-retry-gps', 'btn-start-dataset', 'btn-pick-start-map'
       ];
       for (const id of ids) {
         this.els[id] = document.getElementById(id);
@@ -524,7 +655,7 @@
       this._bindElements();
       this._bindEvents();
       this._initMap();
-      this._initSpatialService();
+      this._spatialInitPromise = this._initSpatialService();
 
       const params = new URLSearchParams(window.location.search);
       const queryDest = params.get('destination') || params.get('dest') || '';
@@ -533,14 +664,26 @@
       if (queryDest) {
         this.destinationQuery = normalizeDestinationQuery(queryDest);
         if (this.els['dest-input']) this.els['dest-input'].value = this.destinationQuery;
-        this._setTurnUI(`Finding route to ${this.destinationQuery}…`, 'Acquiring your current location…');
+        this._setTurnUI(`Finding route to ${this.destinationQuery}…`, 'Loading dataset & GPS location…');
       }
 
       // Start camera obstacle guard simultaneously without blocking route setup
       this.startCameraObstacleGuard();
 
-      // Start live GPS tracking immediately
-      await this._startLocationTracking();
+      // Await GPS lock attempt AND fast Nellore dataset pack together so route lookup never races empty DB
+      await Promise.all([
+        this._startLocationTracking(),
+        this._spatialInitPromise
+      ]);
+
+      if (!this.currentPos) {
+        this._showGpsFallbackBar('No GPS fix yet — tap Retry GPS, Use Nellore Dataset, or Tap Map Start.');
+      } else {
+        this._hideGpsFallbackBar();
+        if (this.nearbyLandmarks.length === 0) {
+          this._loadNearbyLandmarksAroundRoute().catch(() => {});
+        }
+      }
 
       if (this.destinationQuery) {
         await this.planAndStartNavigation(this.destinationQuery, { autoSimulate });
@@ -551,9 +694,40 @@
       if (this.els['dest-search-form']) {
         this.els['dest-search-form'].addEventListener('submit', (e) => {
           e.preventDefault();
+          this._hideSuggestions();
           const val = normalizeDestinationQuery(this.els['dest-input'] ? this.els['dest-input'].value : '');
           if (val) {
             this.planAndStartNavigation(val);
+          }
+        });
+      }
+
+      if (this.els['dest-input']) {
+        this.els['dest-input'].addEventListener('input', () => this._renderSuggestions(this.els['dest-input'].value));
+        this.els['dest-input'].addEventListener('focus', () => this._renderSuggestions(this.els['dest-input'].value));
+        this.els['dest-input'].addEventListener('blur', () => {
+          setTimeout(() => this._hideSuggestions(), 180);
+        });
+      }
+
+      if (this.els['btn-retry-gps']) {
+        this.els['btn-retry-gps'].addEventListener('click', () => this._retryGpsNow());
+      }
+
+      if (this.els['btn-start-dataset']) {
+        this.els['btn-start-dataset'].addEventListener('click', () => {
+          this.setManualStartLocation(14.4426, 79.9865, 'Nellore City Center');
+        });
+      }
+
+      if (this.els['btn-pick-start-map']) {
+        this.els['btn-pick-start-map'].addEventListener('click', () => {
+          this._pickStartOnMap = !this._pickStartOnMap;
+          this.els['btn-pick-start-map'].classList.toggle('active', this._pickStartOnMap);
+          this.els['btn-pick-start-map'].setAttribute('aria-pressed', String(this._pickStartOnMap));
+          if (this._pickStartOnMap) {
+            this._setTurnUI('Tap anywhere on map', 'Tap your starting spot on the map to place the avatar.');
+            this.speechQueue.enqueue({ text: 'Tap anywhere on the map to set your start location.', tier: TIER.NAV, tag: 'ROUTE' });
           }
         });
       }
@@ -641,6 +815,16 @@
             this.followUser = false;
           });
 
+          this.map.on('click', (ev) => {
+            if (!this._pickStartOnMap || !ev || !ev.lngLat) return;
+            this._pickStartOnMap = false;
+            if (this.els['btn-pick-start-map']) {
+              this.els['btn-pick-start-map'].classList.remove('active');
+              this.els['btn-pick-start-map'].setAttribute('aria-pressed', 'false');
+            }
+            this.setManualStartLocation(ev.lngLat.lat, ev.lngLat.lng, 'Selected Map Point');
+          });
+
           this.map.on('error', () => {
             if (!this.mapLoaded) {
               this._switchToCanvasFallback();
@@ -714,26 +898,204 @@
       }
     }
 
+    _setDatasetPill(text) {
+      if (this.els['dataset-pill']) {
+        this.els['dataset-pill'].textContent = text;
+      }
+    }
+
+    _showGpsFallbackBar(label) {
+      if (this.els['gps-fb-label'] && label) this.els['gps-fb-label'].textContent = label;
+      if (this.els['gps-fallback-bar']) this.els['gps-fallback-bar'].classList.remove('hidden');
+    }
+
+    _hideGpsFallbackBar() {
+      if (this.els['gps-fallback-bar']) this.els['gps-fallback-bar'].classList.add('hidden');
+    }
+
+    _hideSuggestions() {
+      if (this.els['dest-suggestions']) this.els['dest-suggestions'].classList.add('hidden');
+    }
+
+    _renderSuggestions(rawQuery) {
+      const box = this.els['dest-suggestions'];
+      if (!box) return;
+      const q = String(rawQuery || '').trim();
+      const pool = this._getCombinedDatasetPool();
+      if (pool.length === 0 || q.length < 2) {
+        this._hideSuggestions();
+        return;
+      }
+      const matches = searchDatasetLandmarks(pool, q, this.currentPos, 6, { maxDistanceMeters: 80000 });
+      if (matches.length === 0) {
+        this._hideSuggestions();
+        return;
+      }
+      box.innerHTML = '';
+      for (const m of matches) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'dest-suggestion-item';
+        btn.setAttribute('role', 'option');
+        const distLabel = Number.isFinite(m.distMeters) ? formatDistanceText(m.distMeters, this.lang) : (m.category || '').replace(/_/g, ' ');
+        const iconSpan = document.createElement('span');
+        iconSpan.textContent = CATEGORY_EMOJI[m.category] || '📍';
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'dest-sugg-name';
+        nameSpan.textContent = m.name;
+        const metaSpan = document.createElement('span');
+        metaSpan.className = 'dest-sugg-meta';
+        metaSpan.textContent = distLabel;
+        btn.appendChild(iconSpan);
+        btn.appendChild(nameSpan);
+        btn.appendChild(metaSpan);
+        btn.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          this._hideSuggestions();
+          if (this.els['dest-input']) this.els['dest-input'].value = m.name;
+          this.planAndStartNavigation(m.name, { directTarget: m });
+        });
+        box.appendChild(btn);
+      }
+      box.classList.remove('hidden');
+    }
+
+    async setManualStartLocation(lat, lon, label = 'Dataset Start') {
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      this.currentPos = {
+        lat,
+        lon,
+        headingDeg: 0,
+        accuracy: 25,
+        source: 'dataset'
+      };
+      this._setModeChip('DATASET', 'offline');
+      this._hideGpsFallbackBar();
+      this._updateUserMarker(lat, lon, 0);
+      this._centerMap(lat, lon, 15);
+      this._setTurnUI(`Start set: ${label}`, 'Search or speak a destination to draw your route.');
+      this.speechQueue.enqueue({ text: `Start location set to ${label} using dataset mode.`, tier: TIER.NAV, tag: 'ROUTE' });
+      if (this.destinationQuery) {
+        await this.planAndStartNavigation(this.destinationQuery);
+      } else {
+        await this._loadNearbyLandmarksAroundRoute();
+      }
+    }
+
+    _retryGpsNow() {
+      if (!navigator.geolocation) {
+        this._showGpsFallbackBar('Geolocation unavailable in this browser — use Nellore Dataset or Tap Map Start.');
+        this.speechQueue.enqueue({ text: 'GPS is unavailable in this browser. Tap Use Nellore Dataset to navigate.', tier: TIER.NAV, tag: 'ROUTE' });
+        return;
+      }
+      this._setModeChip('CHECKING', 'offline');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const c = pos.coords;
+          this._saveLastGps(c.latitude, c.longitude);
+          this.currentPos = {
+            lat: c.latitude,
+            lon: c.longitude,
+            headingDeg: Number.isFinite(c.heading) && c.heading >= 0 ? c.heading : 0,
+            accuracy: c.accuracy || 20,
+            source: 'gps'
+          };
+          this._setModeChip('LIVE GPS', '');
+          this._hideGpsFallbackBar();
+          this._onPositionUpdated(this.currentPos);
+          this._centerMap(c.latitude, c.longitude, 16);
+          if (this.destinationQuery) {
+            this.planAndStartNavigation(this.destinationQuery);
+          } else {
+            this._loadNearbyLandmarksAroundRoute().catch(() => {});
+          }
+        },
+        (err) => {
+          const code = err && err.code;
+          const reason = code === 1
+            ? 'GPS permission denied — allow location in browser settings or use Nellore Dataset.'
+            : (code === 3 ? 'GPS timed out — use Nellore Dataset or Tap Map Start.' : 'GPS signal unavailable — use Nellore Dataset or Tap Map Start.');
+          this._setModeChip('NO GPS', 'warn');
+          this._showGpsFallbackBar(reason);
+          this.speechQueue.enqueue({ text: reason, tier: TIER.NAV, tag: 'ROUTE' });
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    }
+
+    _getCombinedDatasetPool() {
+      const out = [];
+      if (Array.isArray(this.nelloreFullPlaces) && this.nelloreFullPlaces.length > 0) {
+        out.push(...this.nelloreFullPlaces);
+      }
+      if (this.spatialService && Array.isArray(this.spatialService._allLandmarks) && this.spatialService._allLandmarks.length > 0) {
+        out.push(...this.spatialService._allLandmarks);
+      }
+      return out;
+    }
+
+    async _loadNelloreFullPlaces() {
+      try {
+        const res = await fetch('/spatial-datasets/nellore-full-places.json.gz');
+        if (!res.ok) return;
+        const buf = new Uint8Array(await res.arrayBuffer());
+        let jsonText = '';
+        if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b && typeof DecompressionStream === 'function') {
+          const ds = new DecompressionStream('gzip');
+          const stream = new Blob([buf]).stream().pipeThrough(ds);
+          const reader = stream.getReader();
+          const chunks = [];
+          let total = 0;
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            total += value.byteLength;
+          }
+          const merged = new Uint8Array(total);
+          let off = 0;
+          for (const ch of chunks) { merged.set(ch, off); off += ch.byteLength; }
+          jsonText = new TextDecoder('utf-8').decode(merged);
+        } else {
+          jsonText = new TextDecoder('utf-8').decode(buf);
+        }
+        const parsed = JSON.parse(jsonText);
+        if (parsed && Array.isArray(parsed.landmarks)) {
+          this.nelloreFullPlaces = parsed.landmarks;
+        }
+      } catch (e) {
+        // Non-fatal: regional IndexedDB packs & online Nominatim still work
+      }
+    }
+
     async _initSpatialService() {
+      this._setDatasetPill('Dataset: …');
+      const fullPromise = this._loadNelloreFullPlaces();
       try {
         const SvcMod = root.ArgusSpatialAwarenessService;
         if (SvcMod && typeof SvcMod.SpatialAwarenessService === 'function') {
           this.spatialService = new SvcMod.SpatialAwarenessService({
             storage: null
           });
-          await this.spatialService.reloadInstalledDatasets();
-          // Automatically provision bundled South India OpenStreetMap packs on Vercel / localhost!
+          await Promise.all([
+            this.spatialService.reloadInstalledDatasets(),
+            fullPromise
+          ]);
+          const totalNow = this._getCombinedDatasetPool().length;
           if (this.spatialService._loadedLandmarkCount === 0 && typeof this.spatialService.autoProvisionFromCatalog === 'function') {
-            await this.spatialService.autoProvisionFromCatalog('/spatial-datasets/manifest.json', [
-              'nellore-ap-in',
-              'andhra-pradesh-in',
-              'telangana-in',
-              'tamil-nadu-in'
-            ]);
+            await this.spatialService.autoProvisionFromCatalog('/spatial-datasets/manifest.json', ['nellore-ap-in']);
           }
+          this._setDatasetPill(`Dataset: ${(this._getCombinedDatasetPool().length || totalNow).toLocaleString()}`);
+          // Load AP + nearby states in background without blocking initial Nellore lookup
+          this._provisionRemainingDatasetsInBackground();
+        } else {
+          await fullPromise;
+          this._setDatasetPill(this.nelloreFullPlaces.length > 0 ? `Dataset: ${this.nelloreFullPlaces.length.toLocaleString()}` : 'Dataset: N/A');
         }
       } catch (e) {
         this.spatialService = null;
+        await fullPromise;
+        this._setDatasetPill(this.nelloreFullPlaces.length > 0 ? `Dataset: ${this.nelloreFullPlaces.length.toLocaleString()}` : 'Dataset: Error');
       }
       // Initialize real PathGuide Pro / NightVisionCore engine for simultaneous low-light boost
       try {
@@ -755,6 +1117,23 @@
       } catch (e) {
         this.nightVisionCore = null;
       }
+    }
+
+    _provisionRemainingDatasetsInBackground() {
+      if (this._datasetBgLoading || !this.spatialService || typeof this.spatialService.autoProvisionFromCatalog !== 'function') return;
+      this._datasetBgLoading = true;
+      const packs = ['andhra-pradesh-in', 'telangana-in', 'tamil-nadu-in', 'karnataka-in', 'kerala-in'];
+      Promise.resolve().then(async () => {
+        for (const packId of packs) {
+          try {
+            await this.spatialService.autoProvisionFromCatalog('/spatial-datasets/manifest.json', [packId]);
+            if (this.spatialService._loadedLandmarkCount > 0) {
+              this._setDatasetPill(`Dataset: ${this.spatialService._loadedLandmarkCount.toLocaleString()}`);
+            }
+          } catch (e) {}
+        }
+        this._datasetBgLoading = false;
+      });
     }
 
     _browserSpeak(text, done) {
@@ -845,6 +1224,7 @@
           }
         };
 
+        this._setModeChip('GPS…', 'offline');
         const timer = setTimeout(() => {
           if (!this.currentPos) {
             const saved = this._loadLastGps();
@@ -858,7 +1238,7 @@
             }
           }
           finish();
-        }, 4200);
+        }, 7500);
 
         if (!navigator.geolocation) {
           clearTimeout(timer);
@@ -878,22 +1258,44 @@
           (pos) => {
             clearTimeout(timer);
             const c = pos.coords;
+            const acc = Number.isFinite(c.accuracy) ? Math.round(c.accuracy) : 50;
             const prev = this.currentPos;
+
+            // Never overwrite a high-accuracy GPS fix with a wildly worse coarse fix
+            if (prev && prev.source === 'gps' && acc > 250 && this._bestGpsAccuracy <= 80) {
+              return;
+            }
+            if (acc < this._bestGpsAccuracy) {
+              this._bestGpsAccuracy = acc;
+            }
+
             let heading = Number.isFinite(c.heading) && c.heading >= 0 ? c.heading : (prev ? prev.headingDeg : 0);
             if (!Number.isFinite(heading) && prev && haversineMeters(prev.lat, prev.lon, c.latitude, c.longitude) > 3) {
               heading = computeBearingDeg(prev.lat, prev.lon, c.latitude, c.longitude);
             }
-            this._saveLastGps(c.latitude, c.longitude);
+
+            // Only cache accurate fixes (<= 500m) so stale IP jumps never poison next startup
+            if (acc <= 500) {
+              this._saveLastGps(c.latitude, c.longitude);
+            }
+
             if (!this.isSimulating) {
+              const movedFromSaved = Boolean(prev && prev.source !== 'gps' && haversineMeters(prev.lat, prev.lon, c.latitude, c.longitude) > 60);
+              const muchSharperFix = Boolean(this._lastRoutedGpsAccuracy > 150 && acc <= 150);
               this.currentPos = {
                 lat: c.latitude,
                 lon: c.longitude,
                 headingDeg: Number.isFinite(heading) ? heading : 0,
-                accuracy: c.accuracy || 20,
+                accuracy: acc,
                 source: 'gps'
               };
-              this._setModeChip('LIVE GPS', '');
+              this._setModeChip(`GPS ±${acc}m`, acc > 250 ? 'offline' : '');
+              this._hideGpsFallbackBar();
               this._onPositionUpdated(this.currentPos);
+              if (this.navActive && this.destinationQuery && (movedFromSaved || muchSharperFix)) {
+                this._lastRoutedGpsAccuracy = acc;
+                this.planAndStartNavigation(this.destinationQuery);
+              }
             }
             finish();
           },
@@ -912,7 +1314,7 @@
             }
             finish();
           },
-          { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+          { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
         );
       });
     }
@@ -936,19 +1338,36 @@
         }
       }
 
+      // Ensure initial dataset load has settled before searching
+      if (this._spatialInitPromise) {
+        await this._spatialInitPromise;
+      }
+
       if (!this.currentPos) {
         const msg = this.lang === 'te'
-          ? 'మీ ప్రస్తుత లొకేషన్ దొరకలేదు. దయచేసి GPS అనుమతి ఇవ్వండి.'
-          : (this.lang === 'hi' ? 'आपकी वर्तमान लोकेशन नहीं मिली। कृपया GPS अनुमति दें।' : 'Location access is required to build a route from your current position. Please allow GPS and tap Go.');
-        this._setTurnUI('Allow GPS location', msg);
+          ? 'మీ ప్రస్తుత లొకేషన్ దొరకలేదు. GPS అనుమతి ఇవ్వండి లేదా డేటాసెట్ ప్రారంభ పాయింట్ ఎంచుకోండి.'
+          : (this.lang === 'hi' ? 'वर्तमान लोकेशन नहीं मिली। GPS अनुमति दें या डेटासेट स्टार्ट चुनें।' : 'No GPS fix yet. Tap Retry GPS, Use Nellore Dataset, or Tap Map Start to build your route.');
+        this._setTurnUI('Choose start location', msg);
+        this._showGpsFallbackBar('No GPS fix yet — tap Retry GPS, Use Nellore Dataset, or Tap Map Start.');
         this.speechQueue.enqueue({ text: msg, tier: TIER.NAV, tag: 'ROUTE', dedupeKey: 'no-gps', cooldownMs: 5000 });
         return;
       }
 
+      // 0. Direct suggestion selected from dataset autocomplete
+      let target = options.directTarget && Number.isFinite(options.directTarget.lat)
+        ? {
+            id: options.directTarget.id,
+            name: options.directTarget.name || cleaned,
+            lat: options.directTarget.lat,
+            lon: options.directTarget.lon,
+            category: options.directTarget.category || 'landmark',
+            source: 'offline-osm'
+          }
+        : null;
+
       // 1. Compass direction shortcut (e.g. "north", "east")
       const compass = parseCompassDirection(cleaned);
-      let target = null;
-      if (compass && cleaned.split(/\s+/).length <= 2) {
+      if (!target && compass && cleaned.split(/\s+/).length <= 2) {
         const destPt = destinationPoint(this.currentPos.lat, this.currentPos.lon, compass.bearingDeg, 1000);
         target = {
           name: `${compass.key.charAt(0).toUpperCase() + compass.key.slice(1)} (1 km)`,
@@ -958,32 +1377,54 @@
         };
       }
 
-      // 2. Try local IndexedDB offline OSM packs FIRST (zero network!)
-      if (!target && this.spatialService && this.spatialService._loadedLandmarkCount > 0) {
-        try {
-          const found = this.spatialService._findBestDestination(cleaned, {
-            lat: this.currentPos.lat,
-            lon: this.currentPos.lon,
-            accuracy: 20,
-            timestamp: Date.now()
-          });
-          if (found) {
-            target = {
-              id: found.id,
-              name: found.name || cleaned,
-              lat: found.lat,
-              lon: found.lon,
-              category: found.category || 'landmark',
-              source: 'offline-osm'
-            };
-          }
-        } catch (e) {}
+      // 2. Search complete local Nellore + loaded offline OSM packs strictly within 50km
+      // (unless user explicitly typed another city name — prevents 572km jumps to Kerala/Bengaluru!)
+      const hasExplicitCity = EXPLICIT_CITY_RE.test(cleaned);
+      const localPool = this._getCombinedDatasetPool();
+      if (!target && localPool.length > 0) {
+        const localHits = searchDatasetLandmarks(
+          localPool,
+          cleaned,
+          this.currentPos,
+          1,
+          { maxDistanceMeters: hasExplicitCity ? Infinity : 50000 }
+        );
+        if (localHits.length > 0 && (localHits[0].score >= 58 || localHits[0].distMeters <= 15000)) {
+          const found = localHits[0];
+          target = {
+            id: found.id,
+            name: found.name || cleaned,
+            lat: found.lat,
+            lon: found.lon,
+            category: found.category || 'landmark',
+            source: 'offline-osm'
+          };
+        }
       }
 
-      // 3. Online OpenStreetMap Nominatim geocoding fallback (biased near user GPS)
+      // 3. Online OpenStreetMap Nominatim geocoding: PASS 1 strict local box (~44km around user GPS),
+      // so ANY new college/shop/street in Nellore resolves accurately instead of picking a distant state!
       if (!target && navigator.onLine !== false) {
-        target = await this._geocodeNominatim(cleaned, this.currentPos.lat, this.currentPos.lon);
+        target = await this._geocodeNominatim(cleaned, this.currentPos.lat, this.currentPos.lon, { bounded: !hasExplicitCity });
       }
+
+      // 4. Only if strict local Nominatim found nothing, try an offline match within 50km even with partial score
+      if (!target && localPool.length > 0 && !hasExplicitCity) {
+        const nearbyPartial = searchDatasetLandmarks(localPool, cleaned, this.currentPos, 1, { maxDistanceMeters: 50000 });
+        if (nearbyPartial.length > 0 && nearbyPartial[0].score >= 40) {
+          target = {
+            id: nearbyPartial[0].id,
+            name: nearbyPartial[0].name || cleaned,
+            lat: nearbyPartial[0].lat,
+            lon: nearbyPartial[0].lon,
+            category: nearbyPartial[0].category || 'landmark',
+            source: 'offline-osm'
+          };
+        }
+      }
+
+      // Track accuracy used for this route so sharper GPS fix auto-refines it
+      this._lastRoutedGpsAccuracy = Number.isFinite(this.currentPos.accuracy) ? this.currentPos.accuracy : Infinity;
 
       if (!target) {
         const msg = this.lang === 'te'
@@ -1028,47 +1469,56 @@
       }
     }
 
-    async _geocodeNominatim(query, nearLat, nearLon) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 6500);
-      try {
-        const delta = 0.25;
-        const viewbox = `${(nearLon - delta).toFixed(4)},${(nearLat + delta).toFixed(4)},${(nearLon + delta).toFixed(4)},${(nearLat - delta).toFixed(4)}`;
-        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&viewbox=${encodeURIComponent(viewbox)}&bounded=0&q=${encodeURIComponent(query)}`;
-        const res = await fetch(url, {
-          signal: controller.signal,
-          headers: { Accept: 'application/json' }
-        });
-        if (!res.ok) return null;
-        const items = await res.json();
-        if (!Array.isArray(items) || items.length === 0) return null;
+    async _geocodeNominatim(query, nearLat, nearLon, opts = {}) {
+      const bounded = opts.bounded !== false;
+      const runPass = async (isBounded) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 6500);
+        try {
+          const delta = isBounded ? 0.40 : 1.0;
+          const viewbox = `${(nearLon - delta).toFixed(4)},${(nearLat + delta).toFixed(4)},${(nearLon + delta).toFixed(4)},${(nearLat - delta).toFixed(4)}`;
+          const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&viewbox=${encodeURIComponent(viewbox)}&bounded=${isBounded ? 1 : 0}&q=${encodeURIComponent(query)}`;
+          const res = await fetch(url, {
+            signal: controller.signal,
+            headers: { Accept: 'application/json' }
+          });
+          if (!res.ok) return null;
+          const items = await res.json();
+          if (!Array.isArray(items) || items.length === 0) return null;
 
-        // Rank closest matching result near user
-        let best = null;
-        let bestDist = Infinity;
-        for (const item of items) {
-          const lat = parseFloat(item.lat);
-          const lon = parseFloat(item.lon);
-          if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-          const d = haversineMeters(nearLat, nearLon, lat, lon);
-          if (d < bestDist) {
-            bestDist = d;
-            best = {
-              id: `nom-${item.place_id}`,
-              name: (item.name || item.display_name.split(',')[0] || query).trim(),
-              lat,
-              lon,
-              category: item.type || 'landmark',
-              source: 'nominatim'
-            };
+          let best = null;
+          let bestDist = Infinity;
+          for (const item of items) {
+            const lat = parseFloat(item.lat);
+            const lon = parseFloat(item.lon);
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+            const d = haversineMeters(nearLat, nearLon, lat, lon);
+            if (isBounded && d > 55000) continue;
+            if (d < bestDist) {
+              bestDist = d;
+              best = {
+                id: `nom-${item.place_id}`,
+                name: (item.name || item.display_name.split(',')[0] || query).trim(),
+                lat,
+                lon,
+                category: item.type || 'landmark',
+                source: 'nominatim'
+              };
+            }
           }
+          return best;
+        } catch (e) {
+          return null;
+        } finally {
+          clearTimeout(timer);
         }
-        return best;
-      } catch (e) {
-        return null;
-      } finally {
-        clearTimeout(timer);
-      }
+      };
+
+      const strictLocal = await runPass(bounded);
+      if (strictLocal) return strictLocal;
+      // Only fall back to wider search when user explicitly asked for another city
+      if (!bounded) return null;
+      return runPass(false);
     }
 
     async _fetchWalkingRoute(start, target) {
@@ -1145,38 +1595,46 @@
     }
 
     async _loadNearbyLandmarksAroundRoute() {
-      const midIdx = Math.floor(this.routePoints.length / 2);
-      const center = this.routePoints[midIdx] || this.currentPos;
-      if (!center) return;
+      // ALWAYS anchor landmark lookup around the user's active location — never jump to a 300km midpoint!
+      const anchor = this.currentPos || (this.routePoints && this.routePoints[0]) || null;
+      if (!anchor) return;
 
       let loaded = [];
+      const radiusM = this.routeTotalDist > 0 && this.routeTotalDist <= 20000
+        ? Math.max(1200, Math.min(3500, this.routeTotalDist * 0.75 + 500))
+        : 2200;
 
-      // 1. Offline IndexedDB OSM packs via existing SpatialAwarenessService
-      if (this.spatialService && this.spatialService._loadedLandmarkCount > 0 && this.spatialService._detector) {
-        try {
-          const found = this.spatialService._detector.detect(
-            { lat: center.lat, lon: center.lon, accuracy: 20, timestamp: Date.now() },
-            { available: false, reliable: false },
-            {
-              ...this.spatialService.settings,
-              maxRadiusMeters: Math.max(1200, Math.min(3500, this.routeTotalDist * 0.75 + 500)),
-              announceBehindMaxMeters: 4000,
-              thresholdsMeters: [4000, 2000, 1000, 500, 300, 150, 75, 25]
-            }
-          );
-          loaded = found.slice(0, 60).map((d) => ({
-            id: d.id,
-            name: d.name || d.category.replace(/_/g, ' '),
-            category: d.category || 'landmark',
-            lat: d.lat,
-            lon: d.lon
-          }));
-        } catch (e) {}
+      // 1. Complete Nellore local pack + IndexedDB regional packs around user's active area
+      const pool = this._getCombinedDatasetPool();
+      if (pool.length > 0) {
+        const near = [];
+        const seen = new Set();
+        for (let i = 0; i < pool.length; i++) {
+          const lm = pool[i];
+          if (!lm || !Number.isFinite(lm.lat) || !Number.isFinite(lm.lon)) continue;
+          // Fast bounding filter before haversine
+          if (Math.abs(lm.lat - anchor.lat) > 0.04 || Math.abs(lm.lon - anchor.lon) > 0.04) continue;
+          const d = haversineMeters(anchor.lat, anchor.lon, lm.lat, lm.lon);
+          if (d > radiusM) continue;
+          const key = `${String(lm.name || '').toLowerCase()}|${Math.round(lm.lat * 1000)}|${Math.round(lm.lon * 1000)}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          near.push({
+            id: lm.id,
+            name: lm.name || String(lm.category || 'landmark').replace(/_/g, ' '),
+            category: lm.category || 'landmark',
+            lat: lm.lat,
+            lon: lm.lon,
+            _d: d
+          });
+        }
+        near.sort((a, b) => a._d - b._d);
+        loaded = near.slice(0, 50).map(({ _d, ...rest }) => rest);
       }
 
-      // 2. Online Overpass API fallback when no offline pack is loaded (so Vercel always gets live landmarks!)
+      // 2. Online Overpass API fallback when no offline landmarks found near user
       if (loaded.length === 0 && navigator.onLine !== false) {
-        loaded = await this._fetchOverpassLandmarks(center.lat, center.lon, Math.min(1800, Math.max(900, Math.round(this.routeTotalDist * 0.65))));
+        loaded = await this._fetchOverpassLandmarks(anchor.lat, anchor.lon, Math.round(radiusM));
       }
 
       this.nearbyLandmarks = loaded;
@@ -1184,7 +1642,7 @@
         this.els['metric-landmarks'].textContent = String(loaded.length);
       }
       this._drawLandmarkMarkers();
-      this._evaluateNearbyLandmarks(this.currentPos);
+      this._evaluateNearbyLandmarks(anchor);
     }
 
     async _fetchOverpassLandmarks(lat, lon, radiusM) {
@@ -1926,6 +2384,12 @@
         if (remainingSrc) remainingSrc.setData(emptyLine);
       }
       if (this.destMarker) { this.destMarker.remove(); this.destMarker = null; }
+      for (const m of this.landmarkMarkers.values()) {
+        try { m.remove(); } catch (e) {}
+      }
+      this.landmarkMarkers.clear();
+      this.nearbyLandmarks = [];
+      if (this.els['metric-landmarks']) this.els['metric-landmarks'].textContent = '0';
       if (this.useCanvasMap) this._renderOfflineCanvasMap();
       this._setTurnUI('Navigation stopped', 'Enter a destination above to start a new route.');
       if (this.els['metric-distance']) this.els['metric-distance'].textContent = '—';
@@ -1963,6 +2427,7 @@
     formatObstacleSpeech,
     formatLandmarkSpeech,
     buildManeuverInstruction,
+    searchDatasetLandmarks,
     PrioritySpeechQueue,
     LiveNavigationApp
   };

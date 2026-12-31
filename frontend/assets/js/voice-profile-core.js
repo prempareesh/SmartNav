@@ -1303,20 +1303,20 @@
       const voices = window.speechSynthesis.getVoices();
       if (!voices || voices.length === 0) return null;
 
-      // 1. If active language is Telugu (te / te-IN)
+      // 1. If active language is Telugu (te / te-IN): never fall back to an English voice object
       if (this.lang.startsWith('te')) {
-        const teVoice = voices.find(v => v.lang.startsWith('te') || /telugu/i.test(v.name));
-        if (teVoice) return teVoice;
+        return voices.find(v => v.lang && (v.lang.startsWith('te') || /telugu/i.test(v.name))) || null;
       }
 
-      // 2. If active language is Hindi (hi / hi-IN)
+      // 2. If active language is Hindi (hi / hi-IN): never fall back to an English voice object
       if (this.lang.startsWith('hi')) {
-        const hiVoice = voices.find(v => 
-          v.lang.startsWith('hi') || 
-          /hindi/i.test(v.name) || 
-          /(lekha|kalpana|neel)/i.test(v.name)
-        );
-        if (hiVoice) return hiVoice;
+        return voices.find(v =>
+          v.lang && (
+            v.lang.startsWith('hi') ||
+            /hindi/i.test(v.name) ||
+            /(lekha|kalpana|neel)/i.test(v.name)
+          )
+        ) || null;
       }
 
       // 3. Natural / Enhanced / Neural / Premium English voices
@@ -1450,20 +1450,21 @@
       }
       const speechSessionId = ++this._speechSessionId;
 
-      // Determine voice and language alignment
+      // Determine voice and language alignment — never force en-US when speaking Telugu/Hindi
       const voice = this.getSelectedVoice();
-      let utteranceLang = 'en-US';
-      if (voice) {
-        if (this.lang.startsWith('te')) {
-          utteranceLang = (voice.lang && voice.lang.startsWith('te')) ? 'te-IN' : (voice.lang || 'en-US');
-        } else if (this.lang.startsWith('hi')) {
-          utteranceLang = (voice.lang && voice.lang.startsWith('hi')) ? 'hi-IN' : (voice.lang || 'en-US');
-        } else {
-          utteranceLang = voice.lang || 'en-US';
-        }
-      } else {
-        utteranceLang = this.lang.startsWith('te') ? 'te-IN' : this.lang.startsWith('hi') ? 'hi-IN' : 'en-US';
+      let utteranceLang = 'en-IN';
+      if (this.lang.startsWith('te')) {
+        utteranceLang = 'te-IN';
+      } else if (this.lang.startsWith('hi')) {
+        utteranceLang = 'hi-IN';
+      } else if (voice && voice.lang) {
+        utteranceLang = voice.lang;
       }
+      const matchedVoice = (voice && (
+        (utteranceLang.startsWith('te') && voice.lang && voice.lang.startsWith('te')) ||
+        (utteranceLang.startsWith('hi') && voice.lang && voice.lang.startsWith('hi')) ||
+        (utteranceLang.startsWith('en') && voice.lang && voice.lang.startsWith('en'))
+      )) ? voice : null;
 
       // If speech is already active, settle older utterance cleanly before submitting new one
       const isCurrentlyActive = this.isSpeaking || window.speechSynthesis.speaking || window.speechSynthesis.pending;
@@ -1488,11 +1489,11 @@
           this._isDeliberateCancel = false;
           this._pendingCancelTimer = null;
           if (speechSessionId !== this._speechSessionId) return;
-          this._dispatchUtterance(cleanText, onEnd, voice, utteranceLang, UtteranceClass, speechSessionId);
+          this._dispatchUtterance(cleanText, onEnd, matchedVoice, utteranceLang, UtteranceClass, speechSessionId);
         }, 65);
       } else {
         // No prior speech active; dispatch immediately WITHOUT calling cancel()
-        this._dispatchUtterance(cleanText, onEnd, voice, utteranceLang, UtteranceClass, speechSessionId);
+        this._dispatchUtterance(cleanText, onEnd, matchedVoice, utteranceLang, UtteranceClass, speechSessionId);
       }
     }
 
@@ -1786,18 +1787,46 @@
         this.isListening = false;
         this._broadcastListening(false);
 
-        if (event.error === 'not-allowed' || event.error === 'permission-denied' || event.error === 'service-not-allowed') {
-          this._broadcastError('Microphone permission was denied. Please allow microphone access in your browser settings.');
+        const isTe = this.lang && this.lang.startsWith('te');
+        const isHi = this.lang && this.lang.startsWith('hi');
+        if (event.error === 'not-allowed' || event.error === 'permission-denied') {
+          this._broadcastError(
+            isTe ? 'మైక్రోఫోన్ అనుమతి నిరాకరించబడింది. దయచేసి బ్రౌజర్ సెట్టింగ్స్‌లో అనుమతి ఇవ్వండి.'
+              : isHi ? 'माइक्रोफ़ोन अनुमति अस्वीकार की गई। कृपया ब्राउज़र सेटिंग्स में अनुमति दें।'
+                : 'Microphone permission was denied. Please allow microphone access in your browser settings.'
+          );
+        } else if (event.error === 'service-not-allowed') {
+          this._broadcastError(
+            isTe ? `ఈ బ్రౌజర్‌లో ${this.lang} స్పీచ్ సేవ అందుబాటులో లేదు. మైక్ ఆడియో మోడ్ ఉపయోగించి మళ్లీ ప్రయత్నించండి.`
+              : isHi ? `इस ब्राउज़र में ${this.lang} स्पीच सेवा उपलब्ध नहीं है। कृपया दोबारा प्रयास करें या कार्ड टैप करें।`
+                : `Browser speech service is unavailable for ${this.lang} right now. Please try again or tap any feature card.`
+          );
         } else if (event.error === 'language-not-supported') {
-          this._broadcastError(`Speech recognition for ${this.lang} is not supported in this browser. You can switch language or tap any feature below.`);
+          this._broadcastError(
+            isTe ? `ఈ బ్రౌజర్ ${this.lang} స్పీచ్ గుర్తింపుకు మద్దతు ఇవ్వదు.`
+              : isHi ? `यह ब्राउज़र ${this.lang} स्पीच पहचान का समर्थन नहीं करता।`
+                : `Speech recognition for ${this.lang} is not supported in this browser. You can switch language or tap any feature below.`
+          );
         } else if (event.error === 'audio-capture') {
-          this._broadcastError('No microphone detected or microphone is busy. Please check your audio input device.');
+          this._broadcastError(
+            isTe ? 'మైక్రోఫోన్ కనిపించలేదు లేదా బిజీగా ఉంది.'
+              : isHi ? 'कोई माइक्रोफ़ोन नहीं मिला या व्यस्त है।'
+                : 'No microphone detected or microphone is busy. Please check your audio input device.'
+          );
         } else if (event.error === 'network') {
-          this._broadcastError('Speech recognition network error. Please check your internet connection and tap to retry.');
+          this._broadcastError(
+            isTe ? 'స్పీచ్ గుర్తింపు నెట్‌వర్క్ లోపం. దయచేసి ఇంటర్నెట్ తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.'
+              : isHi ? 'स्पीच पहचान नेटवर्क त्रुटि। कृपया इंटरनेट जाँच कर फिर प्रयास करें।'
+                : 'Speech recognition network error. Please check your internet connection and tap to retry.'
+          );
         } else if (event.error === 'no-speech') {
           // In wake-word mode, silence is normal and expected; do not trigger error notice
           if (!isWakeWord) {
-            this._broadcastError('No speech was detected. Please try again or tap Repeat.');
+            this._broadcastError(
+              isTe ? 'మాట వినిపించలేదు. దయచేసి మళ్లీ ప్రయత్నించండి.'
+                : isHi ? 'कोई आवाज़ नहीं सुनी। कृपया फिर से बोलें।'
+                  : 'No speech was detected. Please try again or tap Repeat.'
+            );
           }
         } else if (event.error !== 'aborted') {
           console.warn('[ArgusSpeech] Recognition error:', event.error);
@@ -2065,17 +2094,21 @@
       let onstopTimer = null;
       let vadMonitor = { stop: () => {} };
 
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      } catch (err) {
-        const isDenied = err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError');
-        return {
-          ok: false,
-          reason: isDenied ? 'not-allowed' : 'audio-capture',
-          error: isDenied
-            ? 'Microphone permission was denied. Please allow microphone access in your browser settings.'
-            : 'Unable to access microphone for audio recording.'
-        };
+      if (options && options.preAcquiredStream) {
+        stream = options.preAcquiredStream;
+      } else {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        } catch (err) {
+          const isDenied = err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError');
+          return {
+            ok: false,
+            reason: isDenied ? 'not-allowed' : 'audio-capture',
+            error: isDenied
+              ? 'Microphone permission was denied. Please allow microphone access in your browser settings.'
+              : 'Unable to access microphone for audio recording.'
+          };
+        }
       }
 
       if (recSessionId !== this._audioRecordSessionId) {

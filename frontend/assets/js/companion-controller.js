@@ -55,6 +55,8 @@
       this._errorRecoveryTimer = null;
       this._lastErrorSpokenText = '';
       this._lastErrorSpokenAt = 0;
+      this._lastScreenTapAt = 0;
+      this._screenTapHandler = null;
       this._audioFallbackRetried = false;
       this.currentState = 'idle'; // idle | listening-wake | listening | processing | speaking | error
 
@@ -256,6 +258,12 @@
             this.handleTapToSpeak();
           }
         });
+      }
+
+      // Accessibility: Tap/click anywhere on non-interactive dashboard areas triggers Tap to Speak
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function' && !this._screenTapHandler) {
+        this._screenTapHandler = (e) => this._handleScreenTapAnywhere(e);
+        document.addEventListener('click', this._screenTapHandler);
       }
 
       // Bind Hands-Free "Hey Argus" Toggle button
@@ -1045,6 +1053,59 @@
     }
 
     /**
+     * Accessible Full-Screen Tap-to-Speak guard.
+     * Returns true when a click targeted an interactive control, modal, intro stage,
+     * 3D robot (which handles its own tap), or active text selection.
+     */
+    _shouldIgnoreScreenTapTarget(target) {
+      if (!target) return false;
+      if (typeof document !== 'undefined') {
+        const html = document.documentElement;
+        const body = document.body;
+        if (html && html.classList && html.classList.contains('intro-active')) return true;
+        if (body && body.classList && body.classList.contains('intro-active')) return true;
+      }
+      if (this.isModalActive() || this.isProcessingIntent) return true;
+
+      if (typeof target.closest === 'function') {
+        const blocked = target.closest(
+          'a, button, input, select, textarea, label, summary, details, ' +
+          '[role="button"], [role="link"], [contenteditable="true"], ' +
+          '#btn-tap-to-speak, #btn-wake-toggle, #interactive-3d-robot-container, ' +
+          '#argus-intro-stage, #argus-profile-modal-overlay, #sos-modal-overlay, ' +
+          '#spatial-settings-section'
+        );
+        if (blocked) return true;
+      } else {
+        const tag = String(target.tagName || '').toLowerCase();
+        if (['a', 'button', 'input', 'select', 'textarea', 'label', 'summary', 'details'].includes(tag)) {
+          return true;
+        }
+        const role = typeof target.getAttribute === 'function' ? target.getAttribute('role') : null;
+        if (role === 'button' || role === 'link') return true;
+      }
+
+      if (typeof window !== 'undefined' && typeof window.getSelection === 'function') {
+        try {
+          if (String(window.getSelection() || '').trim().length > 0) return true;
+        } catch (e) {}
+      }
+      return false;
+    }
+
+    _handleScreenTapAnywhere(event) {
+      if (!event) return;
+      if (event.defaultPrevented) return;
+      if (this._shouldIgnoreScreenTapTarget(event.target)) return;
+
+      const now = Date.now();
+      if ((now - this._lastScreenTapAt) < 400) return;
+      this._lastScreenTapAt = now;
+
+      this.handleTapToSpeak();
+    }
+
+    /**
      * Manual Tap to Speak handler.
      * Supports multilingual direct audio capture (MediaRecorder -> Gemini) when available,
      * falling back cleanly to browser SpeechRecognition.
@@ -1130,15 +1191,32 @@
       this._audioCaptureCancelled = false;
       this._isPreparingAudioCapture = true;
 
-      const lang = this.lastConfirmedLanguage || this.currentLanguage || 'en';
+      const lang = this.savedAppLanguage || this.currentLanguage || this.lastConfirmedLanguage || 'en';
+      if (this.speechService && typeof this.speechService.setLanguage === 'function') {
+        this.speechService.setLanguage(lang);
+      }
       const skipListeningPrompt = Boolean(options && options.skipListeningPrompt);
-      const cueTimeoutMs = Math.min(Math.max(Number(options && options.cueTimeoutMs) || 2600, 100), 12000);
+      const cueTimeoutMs = Math.min(Math.max(Number(options && options.cueTimeoutMs) || 2200, 100), 12000);
       const maxDurationMs = Math.min(Math.max(Number(options && options.maxDurationMs) || 8500, 1500), 12000);
       const listenCue = this._getLocalizedFallbackPrompt('listening_prompt', lang);
       this.setRobotState('listening', this._getUiLabel('listening_multi', lang) || 'Listening (EN / TE / HI)...');
       this.setTranscript(`${listenCue} Speak naturally in English, Telugu, or Hindi, then tap again when done.`);
 
-      // Ensure TTS speaks inside user interaction gesture with a short bounded cap
+      // CRITICAL: Acquire microphone IMMEDIATELY inside the user's tap gesture so slow
+      // Telugu/Hindi TTS prompts never expire transient activation and cause NotAllowedError.
+      let preStreamPromise = null;
+      const canPreAcquire = Boolean(
+        typeof navigator !== 'undefined' &&
+        navigator.mediaDevices &&
+        typeof navigator.mediaDevices.getUserMedia === 'function'
+      );
+      if (canPreAcquire) {
+        preStreamPromise = navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+          .then((stream) => ({ ok: true, stream }))
+          .catch((err) => ({ ok: false, err }));
+      }
+
+      // Play short listening cue in selected language with a bounded cap
       if (!skipListeningPrompt && this.speechService && typeof this.speechService.speak === 'function') {
         await new Promise((resolve) => {
           let settled = false;
@@ -1170,8 +1248,39 @@
         await new Promise((r) => setTimeout(r, 60));
       }
 
+      let preAcquiredStream = null;
+      if (preStreamPromise) {
+        const acquired = await preStreamPromise;
+        if (!acquired.ok) {
+          this._isPreparingAudioCapture = false;
+          if (epoch !== this._interactionEpoch || this._audioCaptureCancelled || this.isModalActive()) {
+            return;
+          }
+          const isDenied = acquired.err && (acquired.err.name === 'NotAllowedError' || acquired.err.name === 'PermissionDeniedError');
+          if (isDenied) {
+            this._onError(this._getLocalizedFallbackPrompt('mic_denied', lang), {
+              isPermissionDenied: true,
+              lang,
+              statusLabel: this._getUiLabel('mic_blocked', lang) || 'Microphone blocked'
+            });
+            return;
+          }
+          // Fall back cleanly to SpeechRecognition if getUserMedia had a non-permission device error
+          if (this.speechService && this.speechService.isSupported()) {
+            this.startCommandListening();
+            return;
+          }
+          this._onError(this._getLocalizedFallbackPrompt('network_error', lang), { kind: 'network_error', lang });
+          return;
+        }
+        preAcquiredStream = acquired.stream;
+      }
+
       this._isPreparingAudioCapture = false;
       if (epoch !== this._interactionEpoch || this._audioCaptureCancelled || this.isModalActive()) {
+        if (preAcquiredStream && typeof preAcquiredStream.getTracks === 'function') {
+          preAcquiredStream.getTracks().forEach((t) => { try { t.stop(); } catch (e) {} });
+        }
         return;
       }
 
@@ -1179,7 +1288,10 @@
       this.setRobotState('listening', this._getUiLabel('listening_multi', lang) || 'Listening (EN / TE / HI)...');
 
       try {
-        const rec = await this.speechService.recordAudioCommand({ maxDurationMs });
+        const rec = await this.speechService.recordAudioCommand({
+          maxDurationMs,
+          preAcquiredStream: preAcquiredStream || undefined
+        });
         this.isRecordingAudio = false;
 
         if (epoch !== this._interactionEpoch || this._audioCaptureCancelled) {
@@ -1742,8 +1854,10 @@
       const navMatch =
         q.match(/(?:^|\b)(?:navigate|take\s+me|guide\s+me|walk|head|go|route\s+me|show\s+(?:me\s+)?(?:the\s+)?(?:route|way|map|directions)|find\s+(?:the\s+)?(?:route|way|directions)|give\s+(?:me\s+)?directions|direct\s+me)\s+(?:to|towards|toward|into)\s+(.+)$/i) ||
         q.match(/(?:^|\b)(?:please\s+)?(?:navigate|head|go)\s+(north[\s-]?east|north[\s-]?west|south[\s-]?east|south[\s-]?west|north|south|east|west)\b/i) ||
-        q.match(/^(.+?)\s+(?:కు\s*దారి\s*చూపు|కు\s*వెళ్ళు|కి\s*దారి|కు\s*తీసుకెళ్ళు)/i) ||
-        q.match(/^(.+?)\s+(?:का\s*रास्ता\s*बताओ|जाना\s*है|ले\s*चलो|की\s*ओर\s*चलो)/i);
+        q.match(/^(.+?)\s+(?:కు\s*దారి\s*చూపించు|కి\s*దారి\s*చూపించు|కు\s*దారి\s*చూపు|కి\s*దారి\s*చూపు|కు\s*రూట్\s*చూపించు|కు\s*వెళ్ళాలి|కి\s*వెళ్ళాలి|కు\s*వెళ్ళు|కి\s*వెళ్ళు|కి\s*దారి|కు\s*తీసుకెళ్ళు|కి\s*తీసుకెళ్ళు)/i) ||
+        q.match(/^(?:నావిగేట్\s*టు|దారి\s*చూపించు)\s+(.+)$/i) ||
+        q.match(/^(.+?)\s+(?:के\s*लिए\s*रास्ता\s*दिखाओ|का\s*रास्ता\s*दिखाओ|का\s*रास्ता\s*बताओ|तक\s*ले\s*चलो|पर\s*ले\s*चलो|जाना\s*है|ले\s*चलो|की\s*ओर\s*चलो|कैसे\s*जाएं)/i) ||
+        q.match(/^(?:नेविगेट\s*करो|रास्ता\s*दिखाओ)\s+(.+)$/i);
 
       if (!navMatch || !navMatch[1]) return null;
 
@@ -1896,8 +2010,10 @@
           const canRecoverAudioWithSpeech = Boolean(
             !fallbackTranscript &&
             !this._audioFallbackRetried &&
-            data &&
-            data.fallbackToSpeechTranscript === true &&
+            (
+              (data && data.fallbackToSpeechTranscript === true) ||
+              status === 502 || status === 503 || status === 504 || status === 400
+            ) &&
             this.speechService &&
             typeof this.speechService.isSupported === 'function' &&
             this.speechService.isSupported()
@@ -1946,6 +2062,28 @@
         if (timer) {
           clearTimeout(timer);
           timer = null;
+        }
+        // Recover direct audio failures seamlessly using SpeechRecognition in user's selected EN/TE/HI language
+        if (
+          !fallbackTranscript &&
+          !this._audioFallbackRetried &&
+          this.speechService &&
+          typeof this.speechService.isSupported === 'function' &&
+          this.speechService.isSupported()
+        ) {
+          this._audioFallbackRetried = true;
+          this.isProcessingIntent = false;
+          const retryPrompt = this._getLocalizedFallbackPrompt('audio_fallback_speech', errLang);
+          this.setRobotState('speaking', this._getUiLabel('speaking', errLang));
+          this.setTranscript(retryPrompt);
+          if (typeof this.speechService.speak === 'function') {
+            this.speechService.speak(retryPrompt, () => {
+              this.startCommandListening();
+            });
+          } else {
+            this.startCommandListening();
+          }
+          return null;
         }
         const isTimeout = err && err.name === 'AbortError';
         return handleIntentFailure(
